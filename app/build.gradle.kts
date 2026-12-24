@@ -8,6 +8,7 @@ val signingKeyPath = System.getenv("KEYSTORE_PATH")
 android {
     namespace = "com.tiagomaia.keystm"
     compileSdk = 36
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.tiagomaia.keystm"
@@ -15,6 +16,17 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = "1.0.2"
+    }
+
+    buildFeatures {
+        prefab = true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {
@@ -44,4 +56,8 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    implementation("com.google.oboe:oboe:1.9.3")
 }

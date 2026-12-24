@@ -114,6 +114,7 @@ class MainActivity : Activity() {
         }
         val notes = listOf("DÓ", "RÉ", "MI", "FÁ", "SOL", "LÁ", "SI", "DÓ", "RÉ", "MI", "FÁ", "SOL")
         val frequencies = doubleArrayOf(261.63,293.66,329.63,349.23,392.00,440.00,493.88,523.25,587.33,659.25,698.46,783.99)
+        val partForKeys = selectedPart
         notes.forEachIndexed { index, note ->
             val key = Button(this).apply {
                 text = note
@@ -122,8 +123,8 @@ class MainActivity : Activity() {
                 setBackgroundColor(if (index % 7 == 0) Color.rgb(225, 230, 238) else Color.WHITE)
                 setOnTouchListener { _, event ->
                     when (event.action) {
-                        MotionEvent.ACTION_DOWN -> audioEngine.playNote(selectedPart, frequencies[index])
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> audioEngine.stopNote(selectedPart)
+                        MotionEvent.ACTION_DOWN -> audioEngine.playNote(partForKeys, index, frequencies[index])
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> audioEngine.stopNote(partForKeys, index)
                     }
                     true
                 }
