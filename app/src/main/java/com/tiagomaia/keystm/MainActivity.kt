@@ -85,7 +85,19 @@ class MainActivity : Activity() {
         }
         header.addView(label("KEYS TM", 25f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
         status = label("Preparando motor de áudio...", 12f, Color.LTGRAY)
-        header.addView(status)
+        header.addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(Button(this).apply {
+            text = "PANIC"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(190, 35, 45))
+            setPadding(14, 0, 14, 0)
+            minHeight = 42
+            setOnClickListener {
+                audioEngine.stopAll()
+                status.text = "PANIC • todas as notas interrompidas"
+            }
+        }, LinearLayout.LayoutParams(-2, 42).apply { setMargins(10, 0, 0, 0) })
         root.addView(header)
 
         val nav = LinearLayout(this).apply {
