@@ -63,19 +63,17 @@ class MainActivity : Activity() {
                     bottom = bars.bottom
                 } else {
                     @Suppress("DEPRECATION")
-                    run {
-                        // Legacy insets are read below through the compatibility accessors.
-                    }
+                    val legacyLeft = insets.systemWindowInsetLeft
                     @Suppress("DEPRECATION")
-                    run {
-                        view.setPadding(
-                            18 + insets.systemWindowInsetLeft,
-                            12 + insets.systemWindowInsetTop,
-                            18 + insets.systemWindowInsetRight,
-                            10 + insets.systemWindowInsetBottom
-                        )
-                    }
-                    return@setOnApplyWindowInsetsListener insets
+                    val legacyTop = insets.systemWindowInsetTop
+                    @Suppress("DEPRECATION")
+                    val legacyRight = insets.systemWindowInsetRight
+                    @Suppress("DEPRECATION")
+                    val legacyBottom = insets.systemWindowInsetBottom
+                    left = legacyLeft
+                    top = legacyTop
+                    right = legacyRight
+                    bottom = legacyBottom
                 }
                 view.setPadding(18 + left, 12 + top, 18 + right, 10 + bottom)
                 insets
