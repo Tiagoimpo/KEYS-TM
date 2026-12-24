@@ -4,106 +4,226 @@ import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 
 class MainActivity : Activity() {
     private val audioEngine = AudioEngine()
-    private lateinit var status: TextView
-    private lateinit var updateButton: Button
     private lateinit var updater: AppUpdater
+    private lateinit var status: TextView
+    private lateinit var content: LinearLayout
+    private lateinit var updateButton: Button
     private var latestUpdate: AppUpdater.UpdateInfo? = null
+    private var selectedPart = 0
+    private val partVolumes = IntArray(8) { 80 }
+    private var masterVolume = 85
+
+    private val bg = Color.rgb(10, 14, 22)
+    private val panel = Color.rgb(23, 31, 45)
+    private val accent = Color.rgb(35, 150, 230)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         updater = AppUpdater(this)
-        window.statusBarColor = Color.rgb(10, 14, 22)
-        window.navigationBarColor = Color.rgb(10, 14, 22)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(28, 24, 28, 24)
-            setBackgroundColor(Color.rgb(10, 14, 22))
+            setPadding(18, 12, 18, 10)
+            setBackgroundColor(bg)
         }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(label("KEYS TM", 25f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+        status = label("Preparando motor de áudio...", 12f, Color.LTGRAY)
+        header.addView(status)
+        root.addView(header)
 
-        val title = TextView(this).apply {
-            text = "KEYS TM"
-            textSize = 32f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 10, 0, 10)
         }
-        val subtitle = TextView(this).apply {
-            text = "FASE 2 • TESTE DO MOTOR DE ÁUDIO ANDROID"
-            textSize = 14f
-            setTextColor(Color.rgb(120, 190, 255))
-            gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 0)
-        }
+        nav.addView(navButton("TECLADO") { showKeyboard() }, weighted())
+        nav.addView(navButton("MIXER / FADER") { showMixer() }, weighted())
+        nav.addView(navButton("CONFIGURAÇÕES") { showSettings() }, weighted())
+        root.addView(nav)
 
-        status = TextView(this).apply {
-            text = "Verificando atualizações..."
-            textSize = 15f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-            setPadding(0, 18, 0, 18)
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(panel)
+            setPadding(12, 12, 12, 12)
         }
-
-        updateButton = Button(this).apply {
-            text = "ATUALIZAR"
-            visibility = View.GONE
-            setOnClickListener {
-                latestUpdate?.let { update ->
-                    updater.downloadAndInstall(update.apkUrl) { message -> status.text = message }
-                }
-            }
-        }
-
-        val settingsButton = Button(this).apply {
-            text = "CONFIGURAÇÕES • PROCURAR ATUALIZAÇÃO"
-            setOnClickListener { checkForUpdates(manual = true) }
-        }
-
-        val testButton = Button(this).apply {
-            text = "TESTAR SOM • 440 Hz"
-            setOnClickListener {
-                status.text = "Iniciando teste de áudio..."
-                audioEngine.playTestTone { message ->
-                    runOnUiThread { status.text = message }
-                }
-            }
-        }
-
-        val stopButton = Button(this).apply {
-            text = "PARAR"
-            setOnClickListener {
-                audioEngine.stop()
-                status.text = "Teste interrompido."
-            }
-        }
-
-        root.addView(title)
-        root.addView(subtitle)
-        root.addView(status)
-        root.addView(updateButton)
-        root.addView(settingsButton)
-        root.addView(testButton)
-        root.addView(stopButton)
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        showKeyboard()
+    }
+
+    private fun weighted() = LinearLayout.LayoutParams(0, 48, 1f).apply {
+        setMargins(3, 0, 3, 0)
+    }
+
+    private fun label(text: String, size: Float, color: Int, bold: Boolean = false) =
+        TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+    private fun navButton(text: String, action: () -> Unit) = Button(this).apply {
+        this.text = text
+        textSize = 11f
+        setOnClickListener { action() }
+    }
+
+    private fun clearContent(title: String) {
+        content.removeAllViews()
+        content.addView(label(title, 19f, Color.WHITE, true).apply {
+            setPadding(4, 2, 4, 12)
+        })
+    }
+
+    private fun showKeyboard() {
+        clearContent("TECLADO • 8 PARTS")
+        val info = label("Parte selecionada: PART ${(selectedPart + 1).toString().padStart(2, '0')}  •  Toque e segure uma tecla para tocar", 12f, Color.LTGRAY)
+        content.addView(info)
+        val partRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (i in 0 until 8) {
+            partRow.addView(Button(this).apply {
+                text = "PART ${(i + 1).toString().padStart(2, '0')}"
+                textSize = 9f
+                setOnClickListener {
+                    selectedPart = i
+                    showKeyboard()
+                }
+            }, LinearLayout.LayoutParams(0, 44, 1f))
+        }
+        content.addView(partRow)
+        val keys = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val notes = listOf("DÓ", "RÉ", "MI", "FÁ", "SOL", "LÁ", "SI", "DÓ", "RÉ", "MI", "FÁ", "SOL")
+        val frequencies = doubleArrayOf(261.63,293.66,329.63,349.23,392.00,440.00,493.88,523.25,587.33,659.25,698.46,783.99)
+        notes.forEachIndexed { index, note ->
+            val key = Button(this).apply {
+                text = note
+                textSize = 10f
+                setTextColor(Color.BLACK)
+                setBackgroundColor(if (index % 7 == 0) Color.rgb(225, 230, 238) else Color.WHITE)
+                setOnTouchListener { _, event ->
+                    when (event.action) {
+                        MotionEvent.ACTION_DOWN -> audioEngine.playNote(selectedPart, frequencies[index])
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> audioEngine.stopNote(selectedPart)
+                    }
+                    true
+                }
+            }
+            keys.addView(key, LinearLayout.LayoutParams(0, 190, 1f).apply { setMargins(2, 18, 2, 0) })
+        }
+        content.addView(keys)
+        content.addView(label("Saída de áudio Android • motor básico de síntese em desenvolvimento", 12f, Color.LTGRAY).apply {
+            setPadding(4, 18, 4, 0)
+        })
+    }
+
+    private fun showMixer() {
+        clearContent("MIXER • FADER")
+        val scroll = ScrollView(this)
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (i in 0 until 8) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(4, 3, 4, 3)
+            }
+            row.addView(label("PART ${(i + 1).toString().padStart(2, '0')}", 13f, Color.WHITE, true),
+                LinearLayout.LayoutParams(90, 48))
+            val value = label("${partVolumes[i]}%", 12f, Color.LTGRAY)
+            val seek = SeekBar(this).apply {
+                max = 100
+                progress = partVolumes[i]
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        partVolumes[i] = progress
+                        audioEngine.setPartVolume(i, progress / 100f)
+                        value.text = "${progress}%"
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            row.addView(seek, LinearLayout.LayoutParams(0, 48, 1f))
+            row.addView(value, LinearLayout.LayoutParams(48, 48))
+            rows.addView(row)
+        }
+        val masterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(4, 8, 4, 4)
+        }
+        masterRow.addView(label("MASTER", 15f, Color.rgb(100, 210, 255), true), LinearLayout.LayoutParams(90, 52))
+        val masterValue = label("${masterVolume}%", 12f, Color.WHITE)
+        masterRow.addView(SeekBar(this).apply {
+            max = 100
+            progress = masterVolume
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    masterVolume = progress
+                    audioEngine.setMasterVolume(progress / 100f)
+                    masterValue.text = "${progress}%"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, LinearLayout.LayoutParams(0, 52, 1f))
+        masterRow.addView(masterValue, LinearLayout.LayoutParams(48, 52))
+        rows.addView(masterRow)
+        scroll.addView(rows)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun showSettings() {
+        clearContent("CONFIGURAÇÕES")
+        content.addView(label("Atualização do aplicativo", 15f, Color.WHITE, true))
+        content.addView(label("Verifique se existe uma nova versão do KEYS TM.", 13f, Color.LTGRAY).apply {
+            setPadding(0, 8, 0, 12)
+        })
+        updateButton = Button(this).apply {
+            text = "PROCURAR ATUALIZAÇÃO"
+            setOnClickListener { checkForUpdates(true) }
+        }
+        content.addView(updateButton)
+        content.addView(Button(this).apply {
+            text = "TESTAR SOM • 440 HZ"
+            setOnClickListener {
+                status.text = "Executando teste de áudio..."
+                audioEngine.playTestTone { message -> runOnUiThread { status.text = message } }
+            }
+        })
+        content.addView(Button(this).apply {
+            text = "PARAR ÁUDIO"
+            setOnClickListener { audioEngine.stopAll(); status.text = "Áudio parado." }
+        })
     }
 
     override fun onStart() {
         super.onStart()
-        checkForUpdates(manual = false)
+        checkForUpdates(false)
     }
 
     override fun onResume() {
         super.onResume()
-        if (::updater.isInitialized) {
-            updater.resumePendingDownload { message -> status.text = message }
-        }
+        if (::updater.isInitialized) updater.resumePendingDownload { message -> status.text = message }
     }
 
     private fun checkForUpdates(manual: Boolean) {
@@ -117,9 +237,12 @@ class MainActivity : Activity() {
             if (update != null) {
                 status.text = "Nova versão disponível: ${update.versionName}"
                 updateButton.visibility = View.VISIBLE
+                updateButton.setOnClickListener {
+                    updater.downloadAndInstall(update.apkUrl) { message -> status.text = message }
+                }
             } else {
-                updateButton.visibility = View.GONE
-                status.text = if (manual) "Seu KEYS TM já está atualizado." else "KEYS TM atualizado."
+                status.text = "KEYS TM atualizado."
+                if (::updateButton.isInitialized) updateButton.visibility = View.GONE
             }
         }
     }
