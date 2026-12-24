@@ -1,6 +1,7 @@
 package com.tiagomaia.keystm
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
@@ -14,6 +15,7 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     private val audioEngine = AudioEngine()
+    private lateinit var midiController: MidiController
     private lateinit var updater: AppUpdater
     private lateinit var status: TextView
     private lateinit var content: LinearLayout
@@ -30,6 +32,20 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         updater = AppUpdater(this)
+        midiController = MidiController(this, { event ->
+            when (event.type) {
+                MidiController.MidiEvent.Type.NOTE_ON -> {
+                    val hz = 440.0 * Math.pow(2.0, (event.data1 - 69) / 12.0)
+                    audioEngine.playNote(selectedPart, hz)
+                }
+                MidiController.MidiEvent.Type.NOTE_OFF -> audioEngine.stopNote(selectedPart)
+                MidiController.MidiEvent.Type.CONTROL_CHANGE -> {
+                    if (event.data1 == 7) audioEngine.setPartVolume(selectedPart, event.data2 / 127f)
+                    if (event.data1 == 123) audioEngine.stopAll()
+                }
+                else -> Unit
+            }
+        }, { message -> runOnUiThread { status.text = message } })
         window.statusBarColor = bg
         window.navigationBarColor = bg
 
@@ -211,6 +227,14 @@ class MainActivity : Activity() {
             }
         })
         content.addView(Button(this).apply {
+            text = "CONECTAR CONTROLADOR MIDI USB"
+            setOnClickListener { showMidiDevices() }
+        })
+        content.addView(Button(this).apply {
+            text = "DESCONECTAR MIDI"
+            setOnClickListener { midiController.disconnect() }
+        })
+        content.addView(Button(this).apply {
             text = "PARAR ÁUDIO"
             setOnClickListener { audioEngine.stopAll(); status.text = "Áudio parado." }
         })
@@ -250,7 +274,22 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showMidiDevices() {
+        val devices = midiController.availableDevices()
+        if (devices.isEmpty()) {
+            status.text = "Nenhum dispositivo MIDI encontrado. Conecte o controlador por USB-OTG."
+            return
+        }
+        val names = devices.map { midiController.deviceName(it) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Controladores MIDI disponíveis")
+            .setItems(names) { _, which -> midiController.connect(devices[which]) }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     override fun onDestroy() {
+        midiController.close()
         audioEngine.release()
         super.onDestroy()
     }
