@@ -2,6 +2,8 @@ package com.tiagomaia.keystm
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Build
+import android.view.WindowInsets
 import android.graphics.Color
 import android.view.Gravity
 import android.view.MotionEvent
@@ -32,11 +34,37 @@ class MainActivity : Activity() {
         updater = AppUpdater(this)
         window.statusBarColor = bg
         window.navigationBarColor = bg
+        // Android 15+ applies edge-to-edge automatically for targetSdk 35+.
+        // Handle system-bar insets ourselves so they never cover app controls.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 12, 18, 10)
             setBackgroundColor(bg)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                } else {
+                    @Suppress("DEPRECATION")
+                    android.graphics.Insets.of(
+                        insets.systemWindowInsetLeft,
+                        insets.systemWindowInsetTop,
+                        insets.systemWindowInsetRight,
+                        insets.systemWindowInsetBottom
+                    )
+                }
+                view.setPadding(18 + bars.left, 12 + bars.top, 18 + bars.right, 10 + bars.bottom)
+                insets
+            }
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -63,6 +91,7 @@ class MainActivity : Activity() {
         }
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        root.requestApplyInsets()
         status.text = if (audioEngine.isReady) "Motor Oboe ativo • PCM estéreo" else "Falha no motor: ${audioEngine.errorMessage}"
         showKeyboard()
     }
