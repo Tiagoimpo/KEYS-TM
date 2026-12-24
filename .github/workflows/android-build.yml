@@ -54,6 +54,10 @@ jobs:
         if: ${{ env.KEYSTORE_BASE64 != '' && env.KEYSTORE_PASSWORD != '' && env.KEY_ALIAS != '' && env.KEY_PASSWORD != '' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') }}
         run: gradle assembleRelease
 
+      - name: Rename release APK
+        if: ${{ env.KEYSTORE_BASE64 != '' && env.KEYSTORE_PASSWORD != '' && env.KEY_ALIAS != '' && env.KEY_PASSWORD != '' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') }}
+        run: cp app/build/outputs/apk/release/app-release.apk KEYS-TM-release.apk
+
       - name: Publish release APK
         if: ${{ env.KEYSTORE_BASE64 != '' && env.KEYSTORE_PASSWORD != '' && env.KEY_ALIAS != '' && env.KEY_PASSWORD != '' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') }}
         uses: softprops/action-gh-release@v2
@@ -61,7 +65,7 @@ jobs:
           tag_name: v${{ env.APP_VERSION }}
           name: KEYS TM v${{ env.APP_VERSION }}
           generate_release_notes: true
-          files: app/build/outputs/apk/release/app-release.apk
+          files: KEYS-TM-release.apk
 
       - name: Publish update manifest
         if: ${{ env.KEYSTORE_BASE64 != '' && env.KEYSTORE_PASSWORD != '' && env.KEY_ALIAS != '' && env.KEY_PASSWORD != '' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') }}
