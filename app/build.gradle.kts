@@ -16,11 +16,15 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = "1.0.2"
+
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_STL=c++_shared"
+            }
+        }
     }
 
-    buildFeatures {
-        prefab = true
-    }
+    buildFeatures { prefab = true }
 
     externalNativeBuild {
         cmake {
@@ -53,11 +57,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
-    implementation("com.google.oboe:oboe:1.9.3")
+    implementation("com.google.oboe:oboe:1.11.2")
 }

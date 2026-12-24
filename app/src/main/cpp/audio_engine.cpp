@@ -119,6 +119,7 @@ public:
                 const float leftPan = std::sqrt((1.0f - pan) * 0.5f);
                 const float rightPan = std::sqrt((1.0f + pan) * 0.5f);
                 float partSample = 0.0f;
+                int activeVoices = 0;
 
                 for (auto& voice : voices_[part]) {
                     const bool gate = voice.gate.load(std::memory_order_acquire);
@@ -138,14 +139,18 @@ public:
                         continue;
                     }
 
-                    if (hz > 0.0f) {
+                    if (hz > 0.0f && voice.envelope > 0.0001f) {
+                        ++activeVoices;
                         partSample += std::sin(voice.phase) * voice.envelope;
                         voice.phase += (2.0f * kPi * hz) / sampleRate_;
                         if (voice.phase >= 2.0f * kPi) voice.phase -= 2.0f * kPi;
                     }
                 }
 
-                partSample *= partGain * 0.10f;
+                const float polyphonyGain = activeVoices > 0
+                    ? 0.75f / std::sqrt(static_cast<float>(activeVoices))
+                    : 0.0f;
+                partSample *= partGain * polyphonyGain;
                 left += partSample * leftPan;
                 right += partSample * rightPan;
             }
