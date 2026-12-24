@@ -14,10 +14,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       APP_VERSION: "1.0.1"
       APP_VERSION_CODE: "2"
     steps:
@@ -47,8 +47,8 @@ jobs:
       - name: Prepare stable signing key
         if: ${{ env.KEYSTORE_BASE64 != '' && env.KEYSTORE_PASSWORD != '' && env.KEY_ALIAS != '' && env.KEY_PASSWORD != '' }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > keystore.jks
-          echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/keystore.jks" >> "$GITHUB_ENV"
+          mkdir -p app && echo "$KEYSTORE_BASE64" | base64 --decode > app/release-key.jks
+          echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/app/release-key.jks" >> "$GITHUB_ENV"
 
       - name: Build signed release APK
         if: ${{ env.KEYSTORE_BASE64 != '' && env.KEYSTORE_PASSWORD != '' && env.KEY_ALIAS != '' && env.KEY_PASSWORD != '' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') }}
