@@ -29,11 +29,11 @@ class MidiController(
     private val manager = context.getSystemService(Context.MIDI_SERVICE) as MidiManager
     private val handler = Handler(Looper.getMainLooper())
     private var device: MidiDevice? = null
-    private var input: android.media.midi.MidiInputPort? = null
+    private var output: android.media.midi.MidiOutputPort? = null
     private var selectedId: Int? = null
 
     fun availableDevices(): List<MidiDeviceInfo> =
-        manager.devices.filter { info -> info.inputPortCount > 0 }
+        manager.devices.filter { info -> info.outputPortCount > 0 }
 
     fun deviceName(info: MidiDeviceInfo): String {
         val props = info.properties
@@ -55,14 +55,14 @@ class MidiController(
                 return@openDevice
             }
             device = opened
-            val port = opened.openInputPort(0)
+            val port = opened.openOutputPort(0)
             if (port == null) {
-                onStatus("O dispositivo não disponibilizou uma entrada MIDI.")
+                onStatus("O dispositivo não disponibilizou uma saída MIDI para receber dados do controlador.")
                 opened.close()
                 device = null
                 return@openDevice
             }
-            input = port
+            output = port
             port.connect(object : MidiReceiver() {
                 override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) {
                     parseMessages(data, offset, count)
@@ -109,10 +109,10 @@ class MidiController(
 
     fun disconnect() {
         selectedId = null
-        try { input?.disconnect() } catch (_: Exception) {}
-        try { input?.close() } catch (_: Exception) {}
+        try { output?.disconnect() } catch (_: Exception) {}
+        try { output?.close() } catch (_: Exception) {}
         try { device?.close() } catch (_: Exception) {}
-        input = null
+        output = null
         device = null
         onStatus("MIDI desconectado.")
     }
