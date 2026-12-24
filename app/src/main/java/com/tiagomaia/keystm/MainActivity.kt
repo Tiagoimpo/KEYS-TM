@@ -147,7 +147,7 @@ class MainActivity : Activity() {
                     knob(canvas, x+65, 83f, 13f, partVolumes[i]/100f, "PAN")
                     txt(canvas, "MUTE", x+47, 151f, 7f, muted, true)
                     color(Color.rgb(42, 57, 72)); canvas.drawCircle(x+74, 148f, 4f, p)
-                    color(i == selectedPart ? cyan : Color.rgb(66, 83, 100)); canvas.drawCircle(x+74, 148f, 2f, p)
+                    color(if (i == selectedPart) cyan else Color.rgb(66, 83, 100)); canvas.drawCircle(x+74, 148f, 2f, p)
                 }
             } else {
                 // Main LCD, waveform, stereo meters and hardware knobs.
