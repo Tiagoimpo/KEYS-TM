@@ -30,6 +30,7 @@ class MidiController(
     private val handler = Handler(Looper.getMainLooper())
     private var device: MidiDevice? = null
     private var output: android.media.midi.MidiOutputPort? = null
+    private var receiver: MidiReceiver? = null
     private var selectedId: Int? = null
 
     fun availableDevices(): List<MidiDeviceInfo> =
@@ -63,11 +64,13 @@ class MidiController(
                 return@openDevice
             }
             output = port
-            port.connect(object : MidiReceiver() {
+            val midiReceiver = object : MidiReceiver() {
                 override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) {
                     parseMessages(data, offset, count)
                 }
-            })
+            }
+            receiver = midiReceiver
+            port.connect(midiReceiver)
             onStatus("MIDI conectado: ${deviceName(info)}")
         }, handler)
     }
@@ -109,9 +112,10 @@ class MidiController(
 
     fun disconnect() {
         selectedId = null
-        try { output?.disconnect() } catch (_: Exception) {}
+        try { receiver?.let { output?.disconnect(it) } } catch (_: Exception) {}
         try { output?.close() } catch (_: Exception) {}
         try { device?.close() } catch (_: Exception) {}
+        receiver = null
         output = null
         device = null
         onStatus("MIDI desconectado.")
