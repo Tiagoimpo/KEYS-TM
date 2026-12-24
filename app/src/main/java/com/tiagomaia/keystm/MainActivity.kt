@@ -4,10 +4,14 @@ import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
+    private val audioEngine = AudioEngine()
+    private lateinit var status: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(10, 14, 22)
@@ -27,23 +31,49 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         val subtitle = TextView(this).apply {
-            text = "NOVA BASE • MOTOR DE ÁUDIO EM CONSTRUÇÃO"
+            text = "FASE 2 • TESTE DO MOTOR DE ÁUDIO ANDROID"
             textSize = 14f
             setTextColor(Color.rgb(120, 190, 255))
             gravity = Gravity.CENTER
             setPadding(0, 12, 0, 0)
         }
-        val status = TextView(this).apply {
-            text = "Projeto independente iniciado. Próxima etapa: validar a saída de áudio nativa."
-            textSize = 16f
+
+        status = TextView(this).apply {
+            text = "Pronto para testar a saída de áudio compartilhada."
+            textSize = 15f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
-            setPadding(0, 28, 0, 0)
+            setPadding(0, 22, 0, 22)
+        }
+
+        val testButton = Button(this).apply {
+            text = "TESTAR SOM • 440 Hz"
+            setOnClickListener {
+                status.text = "Iniciando teste de áudio..."
+                audioEngine.playTestTone { message ->
+                    runOnUiThread { status.text = message }
+                }
+            }
+        }
+
+        val stopButton = Button(this).apply {
+            text = "PARAR"
+            setOnClickListener {
+                audioEngine.stop()
+                status.text = "Teste interrompido."
+            }
         }
 
         root.addView(title)
         root.addView(subtitle)
         root.addView(status)
+        root.addView(testButton)
+        root.addView(stopButton)
         setContentView(root)
+    }
+
+    override fun onDestroy() {
+        audioEngine.release()
+        super.onDestroy()
     }
 }
