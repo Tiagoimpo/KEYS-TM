@@ -1,20 +1,29 @@
 package com.tiagomaia.keystm
 
-/**
- * Kotlin control surface for the native Oboe synthesizer.
- * Audio rendering runs on Oboe's real-time callback; no Kotlin work is done per sample.
- */
+/** Kotlin control surface for the native Oboe synthesizer. */
 class AudioEngine {
     private var handle: Long = 0L
+    @Volatile var errorMessage: String? = null
+        private set
+    val isReady: Boolean get() = handle != 0L
     @Volatile private var testToneMode = false
     @Volatile private var testCallback: ((String) -> Unit)? = null
 
     init {
-        handle = nativeCreate()
-        if (handle == 0L || !nativeStart(handle)) {
-            if (handle != 0L) nativeDestroy(handle)
+        try {
+            System.loadLibrary("keystm_audio")
+            handle = nativeCreate()
+            if (handle == 0L || !nativeStart(handle)) {
+                if (handle != 0L) nativeDestroy(handle)
+                handle = 0L
+                errorMessage = "Não foi possível abrir a saída de áudio Oboe."
+            }
+        } catch (error: Throwable) {
+            if (handle != 0L) {
+                try { nativeDestroy(handle) } catch (_: Throwable) {}
+            }
             handle = 0L
-            throw IllegalStateException("Não foi possível iniciar o motor nativo Oboe.")
+            errorMessage = error.message ?: "Falha ao carregar o motor nativo."
         }
     }
 
@@ -53,6 +62,10 @@ class AudioEngine {
 
     fun playTestTone(onStatus: (String) -> Unit) {
         stopAll()
+        if (!isReady) {
+            onStatus("Motor de áudio indisponível: ${errorMessage ?: "erro desconhecido"}")
+            return
+        }
         playNote(0, 127, 440.0)
         testToneMode = true
         testCallback = onStatus
@@ -72,7 +85,9 @@ class AudioEngine {
         stopAll()
         val current = handle
         handle = 0L
-        if (current != 0L) nativeDestroy(current)
+        if (current != 0L) {
+            try { nativeDestroy(current) } catch (_: Throwable) {}
+        }
     }
 
     private external fun nativeCreate(): Long
@@ -85,10 +100,4 @@ class AudioEngine {
     private external fun nativeNoteOff(handle: Long, part: Int, noteId: Int)
     private external fun nativeStopPart(handle: Long, part: Int)
     private external fun nativeStopAll(handle: Long)
-
-    companion object {
-        init {
-            System.loadLibrary("keystm_audio")
-        }
-    }
 }
