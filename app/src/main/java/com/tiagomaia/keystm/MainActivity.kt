@@ -236,9 +236,12 @@ class MainActivity : Activity() {
             latestUpdate = update
             if (update != null) {
                 status.text = "Nova versão disponível: ${update.versionName}"
-                updateButton.visibility = View.VISIBLE
-                updateButton.setOnClickListener {
-                    updater.downloadAndInstall(update.apkUrl) { message -> status.text = message }
+                if (::updateButton.isInitialized) {
+                    updateButton.visibility = View.VISIBLE
+                    updateButton.text = "BAIXAR ATUALIZAÇÃO ${update.versionName}"
+                    updateButton.setOnClickListener {
+                        updater.downloadAndInstall(update.apkUrl) { message -> status.text = message }
+                    }
                 }
             } else {
                 status.text = "KEYS TM atualizado."
