@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -25,9 +26,14 @@ class MainActivity : Activity() {
     private val partVolumes = IntArray(8) { 80 }
     private var masterVolume = 85
 
-    private val bg = Color.rgb(10, 14, 22)
-    private val panel = Color.rgb(23, 31, 45)
-    private val accent = Color.rgb(35, 150, 230)
+    private val bg = Color.rgb(8, 12, 19)
+    private val panel = Color.rgb(22, 29, 40)
+    private val accent = Color.rgb(40, 164, 235)
+    private val muted = Color.rgb(145, 160, 178)
+    private val raised = Color.rgb(31, 41, 55)
+    private val edge = Color.rgb(53, 68, 86)
+
+    private fun surface(color: Int, radius: Int = 12, stroke: Int = edge) = GradientDrawable().apply { setColor(color); cornerRadius = radius.toFloat(); setStroke(1, stroke) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,15 +57,18 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 12, 18, 10)
+            setPadding(16, 10, 16, 10)
             setBackgroundColor(bg)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(label("KEYS TM", 25f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
-        status = label("Preparando motor de áudio...", 12f, Color.LTGRAY)
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(label("KEYS TM", 25f, Color.WHITE, true))
+        brand.addView(label("PROFESSIONAL PERFORMANCE WORKSTATION", 9f, accent, true))
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        status = label("INICIALIZANDO ÁUDIO", 10f, muted, true)
         header.addView(status)
         root.addView(header)
 
@@ -74,8 +83,8 @@ class MainActivity : Activity() {
 
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(panel)
-            setPadding(12, 12, 12, 12)
+            background = surface(panel, 16)
+            setPadding(14, 12, 14, 12)
         }
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -97,15 +106,19 @@ class MainActivity : Activity() {
 
     private fun navButton(text: String, action: () -> Unit) = Button(this).apply {
         this.text = text
-        textSize = 11f
+        textSize = 10f
+        isAllCaps = false
+        setTextColor(Color.WHITE)
+        background = surface(raised, 10)
         setOnClickListener { action() }
     }
 
     private fun clearContent(title: String) {
         content.removeAllViews()
-        content.addView(label(title, 19f, Color.WHITE, true).apply {
-            setPadding(4, 2, 4, 12)
-        })
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(3, 2, 3, 12) }
+        titleRow.addView(label(title, 17f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+        titleRow.addView(label("●  LIVE", 9f, accent, true))
+        content.addView(titleRow)
     }
 
     private fun showKeyboard() {
@@ -134,8 +147,8 @@ class MainActivity : Activity() {
             val key = Button(this).apply {
                 text = note
                 textSize = 10f
-                setTextColor(Color.BLACK)
-                setBackgroundColor(if (index % 7 == 0) Color.rgb(225, 230, 238) else Color.WHITE)
+                setTextColor(Color.rgb(25, 32, 42))
+                background = surface(if (index % 7 == 0) Color.rgb(218, 228, 239) else Color.WHITE, 5, Color.rgb(165, 180, 196))
                 setOnTouchListener { _, event ->
                     when (event.action) {
                         MotionEvent.ACTION_DOWN -> audioEngine.playNote(selectedPart, frequencies[index])
@@ -168,6 +181,8 @@ class MainActivity : Activity() {
             val seek = SeekBar(this).apply {
                 max = 100
                 progress = partVolumes[i]
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(205, 225, 240))
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                         partVolumes[i] = progress
@@ -187,11 +202,14 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(4, 8, 4, 4)
         }
-        masterRow.addView(label("MASTER", 15f, Color.rgb(100, 210, 255), true), LinearLayout.LayoutParams(90, 52))
+        masterRow.background = surface(Color.rgb(13, 54, 77), 10, accent)
+        masterRow.addView(label("MASTER", 13f, Color.WHITE, true), LinearLayout.LayoutParams(90, 52))
         val masterValue = label("${masterVolume}%", 12f, Color.WHITE)
         masterRow.addView(SeekBar(this).apply {
             max = 100
             progress = masterVolume
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                     masterVolume = progress
