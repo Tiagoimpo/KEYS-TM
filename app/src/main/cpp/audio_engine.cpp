@@ -32,17 +32,15 @@ public:
     }
 
     bool start() {
-        oboe::AudioStreamBuilder builder;
-        builder.setDirection(oboe::Direction::Output)
-            ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-            ->setSharingMode(oboe::SharingMode::Shared)
-            ->setFormat(oboe::AudioFormat::Float)
-            ->setChannelCount(oboe::ChannelCount::Stereo)
-            ->setSampleRate(48000)
-            ->setDataCallback(this)
-            ->setErrorCallback(this);
-
-        if (builder.openStream(stream_) != oboe::Result::OK || !stream_) return false;
+        oboe::Result result = openStream(oboe::SharingMode::Exclusive);
+        if (result != oboe::Result::OK || !stream_) {
+            if (stream_) {
+                stream_->close();
+                stream_.reset();
+            }
+            result = openStream(oboe::SharingMode::Shared);
+        }
+        if (result != oboe::Result::OK || !stream_) return false;
         sampleRate_ = static_cast<float>(stream_->getSampleRate());
         if (sampleRate_ <= 0.0f) {
             stream_->close();
@@ -152,7 +150,6 @@ public:
                     if (voice.envelope <= 0.0001f && !gate) {
                         voice.envelope = 0.0f;
                         voice.frequency.store(0.0f, std::memory_order_relaxed);
-                        voice.noteId.store(-1, std::memory_order_relaxed);
                         voice.phase = 0.0f;
                         continue;
                     }
@@ -182,6 +179,19 @@ public:
     void onErrorAfterClose(oboe::AudioStream*, oboe::Result) override {}
 
 private:
+    oboe::Result openStream(oboe::SharingMode sharingMode) {
+        oboe::AudioStreamBuilder builder;
+        builder.setDirection(oboe::Direction::Output)
+            ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+            ->setSharingMode(sharingMode)
+            ->setFormat(oboe::AudioFormat::Float)
+            ->setChannelCount(oboe::ChannelCount::Stereo)
+            ->setSampleRate(oboe::kUnspecified)
+            ->setDataCallback(this)
+            ->setErrorCallback(this);
+        return builder.openStream(stream_);
+    }
+
     static bool validPart(int part) { return part >= 0 && part < kParts; }
     static float clamp01(float value) { return std::clamp(value, 0.0f, 1.0f); }
 
