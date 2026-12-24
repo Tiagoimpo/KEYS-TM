@@ -2,8 +2,12 @@ package com.tiagomaia.keystm
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.os.Bundle
+import android.content.pm.ActivityInfo
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -12,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
     private val audioEngine = AudioEngine()
@@ -22,15 +27,17 @@ class MainActivity : Activity() {
     private lateinit var updateButton: Button
     private var latestUpdate: AppUpdater.UpdateInfo? = null
     private var selectedPart = 0
-    private val partVolumes = IntArray(8) { 80 }
+    private val partVolumes = IntArray(5) { 80 }
     private var masterVolume = 85
 
-    private val bg = Color.rgb(10, 14, 22)
-    private val panel = Color.rgb(23, 31, 45)
-    private val accent = Color.rgb(35, 150, 230)
+    private val bg = Color.rgb(7, 12, 19)
+    private val panel = Color.rgb(17, 27, 39)
+    private val accent = Color.rgb(35, 160, 240)
+    private val partNames = listOf("PIANO", "HOME ORGAN", "STRINGS", "BRASS", "SYNTH")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         updater = AppUpdater(this)
         midiController = MidiController(this, { event ->
             when (event.type) {
@@ -40,32 +47,36 @@ class MainActivity : Activity() {
                 }
                 MidiController.MidiEvent.Type.NOTE_OFF -> audioEngine.stopNote(selectedPart)
                 MidiController.MidiEvent.Type.CONTROL_CHANGE -> {
-                    if (event.data1 == 7) audioEngine.setPartVolume(selectedPart, event.data2 / 127f)
+                    if (event.data1 == 7) {
+                        partVolumes[selectedPart] = (event.data2 * 100 / 127)
+                        audioEngine.setPartVolume(selectedPart, event.data2 / 127f)
+                    }
                     if (event.data1 == 123) audioEngine.stopAll()
                 }
                 else -> Unit
             }
         }, { message -> runOnUiThread { status.text = message } })
+
         window.statusBarColor = bg
         window.navigationBarColor = bg
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 12, 18, 10)
+            setPadding(14, 8, 14, 8)
             setBackgroundColor(bg)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(label("KEYS TM", 25f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
-        status = label("Preparando motor de áudio...", 12f, Color.LTGRAY)
+        header.addView(label("KEYS TM", 24f, Color.WHITE, true), LinearLayout.LayoutParams(0, 44, 1f))
+        status = label("Pronto para tocar", 11f, Color.LTGRAY)
         header.addView(status)
         root.addView(header)
 
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 10, 0, 10)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 3, 0, 7)
         }
         nav.addView(navButton("TECLADO") { showKeyboard() }, weighted())
         nav.addView(navButton("MIXER / FADER") { showMixer() }, weighted())
@@ -74,15 +85,15 @@ class MainActivity : Activity() {
 
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(panel)
-            setPadding(12, 12, 12, 12)
+            setBackground(panel, 14)
+            setPadding(12, 10, 12, 10)
         }
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        showKeyboard()
+        showMixer()
     }
 
-    private fun weighted() = LinearLayout.LayoutParams(0, 48, 1f).apply {
+    private fun weighted() = LinearLayout.LayoutParams(0, 42, 1f).apply {
         setMargins(3, 0, 3, 0)
     }
 
@@ -91,37 +102,51 @@ class MainActivity : Activity() {
             this.text = text
             textSize = size
             setTextColor(color)
-            if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+            if (bold) setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
         }
 
     private fun navButton(text: String, action: () -> Unit) = Button(this).apply {
         this.text = text
-        textSize = 11f
+        textSize = 10f
+        isAllCaps = false
+        setTextColor(Color.WHITE)
         setOnClickListener { action() }
+    }
+
+    private fun LinearLayout.setBackground(color: Int, radius: Int) {
+        background = GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+            setStroke(1, Color.rgb(43, 63, 82))
+        }
     }
 
     private fun clearContent(title: String) {
         content.removeAllViews()
-        content.addView(label(title, 19f, Color.WHITE, true).apply {
-            setPadding(4, 2, 4, 12)
+        content.addView(label(title, 17f, Color.WHITE, true).apply {
+            setPadding(3, 0, 3, 7)
         })
     }
 
     private fun showKeyboard() {
-        clearContent("TECLADO • 8 PARTS")
-        val info = label("Parte selecionada: PART ${(selectedPart + 1).toString().padStart(2, '0')}  •  Toque e segure uma tecla para tocar", 12f, Color.LTGRAY)
-        content.addView(info)
+        clearContent("TECLADO")
+        content.addView(label(
+            "Parte selecionada: PART ${(selectedPart + 1).toString().padStart(2, '0')}  •  Toque e segure uma tecla para tocar",
+            12f, Color.LTGRAY
+        ))
         val partRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (i in 0 until 8) {
+        for (i in 0 until 5) {
             partRow.addView(Button(this).apply {
                 text = "PART ${(i + 1).toString().padStart(2, '0')}"
-                textSize = 9f
+                textSize = 10f
+                isAllCaps = false
                 setOnClickListener {
                     selectedPart = i
                     showKeyboard()
                 }
-            }, LinearLayout.LayoutParams(0, 44, 1f))
+            }, LinearLayout.LayoutParams(0, 40, 1f).apply { setMargins(3, 5, 3, 5) })
         }
         content.addView(partRow)
         val keys = LinearLayout(this).apply {
@@ -135,7 +160,7 @@ class MainActivity : Activity() {
                 text = note
                 textSize = 10f
                 setTextColor(Color.BLACK)
-                setBackgroundColor(if (index % 7 == 0) Color.rgb(225, 230, 238) else Color.WHITE)
+                setBackgroundColor(if (index % 7 == 0) Color.rgb(218, 229, 240) else Color.WHITE)
                 setOnTouchListener { _, event ->
                     when (event.action) {
                         MotionEvent.ACTION_DOWN -> audioEngine.playNote(selectedPart, frequencies[index])
@@ -144,68 +169,98 @@ class MainActivity : Activity() {
                     true
                 }
             }
-            keys.addView(key, LinearLayout.LayoutParams(0, 190, 1f).apply { setMargins(2, 18, 2, 0) })
+            keys.addView(key, LinearLayout.LayoutParams(0, 150, 1f).apply { setMargins(2, 12, 2, 0) })
         }
         content.addView(keys)
-        content.addView(label("Saída de áudio Android • motor básico de síntese em desenvolvimento", 12f, Color.LTGRAY).apply {
-            setPadding(4, 18, 4, 0)
-        })
     }
 
     private fun showMixer() {
-        clearContent("MIXER • FADER")
-        val scroll = ScrollView(this)
-        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (i in 0 until 8) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(4, 3, 4, 3)
+        clearContent("PART CHANNELS  •  5 CANAIS PADRONIZADOS")
+        val masterPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(10, 2, 10, 2)
+            setBackground(Color.rgb(10, 19, 29), 10)
+        }
+        masterPanel.addView(label("MASTER", 13f, Color.rgb(100, 210, 255), true),
+            LinearLayout.LayoutParams(82, 42))
+        val masterValue = label("$masterVolume%", 12f, Color.WHITE, true)
+        masterPanel.addView(SeekBar(this).apply {
+            max = 100
+            progress = masterVolume
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(125, 215, 255))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    masterVolume = progress
+                    audioEngine.setMasterVolume(progress / 100f)
+                    masterValue.text = "$progress%"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, LinearLayout.LayoutParams(0, 42, 1f))
+        masterPanel.addView(masterValue, LinearLayout.LayoutParams(48, 42))
+        content.addView(masterPanel)
+
+        val channels = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 0)
+        }
+        for (i in 0 until 5) {
+            val channel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(5, 5, 5, 5)
+                setBackground(Color.rgb(11, 20, 30), 10)
             }
-            row.addView(label("PART ${(i + 1).toString().padStart(2, '0')}", 13f, Color.WHITE, true),
-                LinearLayout.LayoutParams(90, 48))
-            val value = label("${partVolumes[i]}%", 12f, Color.LTGRAY)
-            val seek = SeekBar(this).apply {
+            channel.addView(label("PART ${(i + 1).toString().padStart(2, '0')}", 10f,
+                Color.rgb(105, 195, 245), true).apply { gravity = Gravity.CENTER })
+            channel.addView(label(partNames[i], 11f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+            }, LinearLayout.LayoutParams(-1, 30))
+
+            val value = label("${partVolumes[i]}%", 12f, Color.rgb(100, 205, 255), true).apply {
+                gravity = Gravity.CENTER
+            }
+            channel.addView(value, LinearLayout.LayoutParams(-1, 24))
+
+            val fader = VerticalSeekBar(this).apply {
                 max = 100
                 progress = partVolumes[i]
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(130, 220, 255))
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                         partVolumes[i] = progress
                         audioEngine.setPartVolume(i, progress / 100f)
-                        value.text = "${progress}%"
+                        value.text = "$progress%"
                     }
                     override fun onStartTrackingTouch(bar: SeekBar?) {}
                     override fun onStopTrackingTouch(bar: SeekBar?) {}
                 })
             }
-            row.addView(seek, LinearLayout.LayoutParams(0, 48, 1f))
-            row.addView(value, LinearLayout.LayoutParams(48, 48))
-            rows.addView(row)
-        }
-        val masterRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 8, 4, 4)
-        }
-        masterRow.addView(label("MASTER", 15f, Color.rgb(100, 210, 255), true), LinearLayout.LayoutParams(90, 52))
-        val masterValue = label("${masterVolume}%", 12f, Color.WHITE)
-        masterRow.addView(SeekBar(this).apply {
-            max = 100
-            progress = masterVolume
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    masterVolume = progress
-                    audioEngine.setMasterVolume(progress / 100f)
-                    masterValue.text = "${progress}%"
-                }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            channel.addView(fader, LinearLayout.LayoutParams(54, 0, 1f).apply {
+                topMargin = 5
+                bottomMargin = 5
             })
-        }, LinearLayout.LayoutParams(0, 52, 1f))
-        masterRow.addView(masterValue, LinearLayout.LayoutParams(48, 52))
-        rows.addView(masterRow)
-        scroll.addView(rows)
-        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            channel.addView(Button(this).apply {
+                text = if (selectedPart == i) "SELECIONADA" else "SELECIONAR"
+                textSize = 9f
+                isAllCaps = false
+                setPadding(2, 0, 2, 0)
+                setOnClickListener {
+                    selectedPart = i
+                    showMixer()
+                }
+            }, LinearLayout.LayoutParams(-1, 34))
+            channels.addView(channel, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                setMargins(4, 0, 4, 0)
+            })
+        }
+        content.addView(channels, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     private fun showSettings() {
@@ -292,5 +347,43 @@ class MainActivity : Activity() {
         midiController.close()
         audioEngine.release()
         super.onDestroy()
+    }
+}
+
+private class VerticalSeekBar(context: android.content.Context) : SeekBar(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(heightMeasureSpec, widthMeasureSpec)
+        setMeasuredDimension(measuredHeight, measuredWidth)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(h, w, oldh, oldw)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val save = canvas.save()
+        canvas.rotate(-90f)
+        canvas.translate(-height.toFloat(), 0f)
+        super.onDraw(canvas)
+        canvas.restoreToCount(save)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) return false
+        when (event.action) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                val value = (max * (1f - (event.y / height.coerceAtLeast(1)))).roundToInt()
+                progress = value.coerceIn(0, max)
+                if (event.action == MotionEvent.ACTION_UP) performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> return true
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 }
