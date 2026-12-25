@@ -86,7 +86,6 @@ class MidiController(
         }, mainHandler)
     }
 
-    @Synchronized
     private fun resetParser() {
         runningStatus = 0
         currentStatus = 0
@@ -141,16 +140,20 @@ class MidiController(
                 receivedData = 0
             }
 
+            if (expectedData <= 0) continue
             if (receivedData == 0) {
                 firstData = value and 0x7F
                 receivedData = 1
             } else {
                 val secondData = value and 0x7F
-                dispatch(currentStatus, firstData, secondData)
-                receivedData = 0
-                // Channel voice messages use Running Status until another status byte.
-                currentStatus = runningStatus
-                expectedData = if (currentStatus == 0) 0 else messageLength(currentStatus)
+                receivedData++
+                if (receivedData >= expectedData) {
+                    dispatch(currentStatus, firstData, if (expectedData == 2) secondData else 0)
+                    receivedData = 0
+                    // Channel voice messages use Running Status until another status byte.
+                    currentStatus = runningStatus
+                    expectedData = if (currentStatus == 0) 0 else messageLength(currentStatus)
+                }
             }
         }
     }
