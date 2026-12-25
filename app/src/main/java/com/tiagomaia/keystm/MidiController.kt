@@ -144,11 +144,17 @@ class MidiController(
             if (receivedData == 0) {
                 firstData = value and 0x7F
                 receivedData = 1
+                if (expectedData == 1) {
+                    dispatch(currentStatus, firstData, 0)
+                    receivedData = 0
+                    currentStatus = runningStatus
+                    expectedData = if (currentStatus == 0) 0 else messageLength(currentStatus)
+                }
             } else {
                 val secondData = value and 0x7F
                 receivedData++
                 if (receivedData >= expectedData) {
-                    dispatch(currentStatus, firstData, if (expectedData == 2) secondData else 0)
+                    dispatch(currentStatus, firstData, secondData)
                     receivedData = 0
                     // Channel voice messages use Running Status until another status byte.
                     currentStatus = runningStatus
