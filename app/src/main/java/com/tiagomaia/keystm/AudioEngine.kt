@@ -59,6 +59,12 @@ class AudioEngine {
         if (part in 0..7 && handle != 0L) nativeSetPartPressure(handle, part, normalized.coerceIn(0f, 1f))
     }
 
+    fun setNotePressure(part: Int, noteId: Int, normalized: Float) {
+        if (part in 0..7 && noteId in 0..127 && handle != 0L) {
+            nativeSetNotePressure(handle, part, noteId, normalized.coerceIn(0f, 1f))
+        }
+    }
+
     fun playNote(part: Int, frequency: Double) = playNote(part, 0, frequency)
 
     fun playNote(part: Int, noteId: Int, frequency: Double, velocity: Float = 1f) {
@@ -121,6 +127,7 @@ class AudioEngine {
     private external fun nativeSetPartPitchBend(handle: Long, part: Int, value: Float)
     private external fun nativeSetPartModulation(handle: Long, part: Int, value: Float)
     private external fun nativeSetPartPressure(handle: Long, part: Int, value: Float)
+    private external fun nativeSetNotePressure(handle: Long, part: Int, noteId: Int, value: Float)
     private external fun nativeNoteOn(handle: Long, part: Int, noteId: Int, frequency: Float, velocity: Float)
     private external fun nativeNoteOff(handle: Long, part: Int, noteId: Int)
     private external fun nativeStopPart(handle: Long, part: Int)
