@@ -202,7 +202,6 @@ public:
                 const float partModulation = std::max(
                     partModulation_[part].load(std::memory_order_relaxed),
                     partPressure_[part].load(std::memory_order_relaxed) * 0.75f);
-                const float vibrato = std::sin(modulationPhase_[part]) * modulation * 0.012f;
                 modulationPhase_[part] += (2.0f * kPi * 5.0f) / sampleRate_;
                 if (modulationPhase_[part] >= 2.0f * kPi) modulationPhase_[part] -= 2.0f * kPi;
                 const float leftPan = std::sqrt((1.0f - pan) * 0.5f);
