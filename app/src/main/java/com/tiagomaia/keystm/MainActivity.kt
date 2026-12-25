@@ -89,10 +89,20 @@ class MainActivity : Activity() {
                         audioEngine.playNote(part, event.data1, frequency, event.data2 / 127f)
                     }
                     MidiController.MidiEvent.Type.NOTE_OFF -> audioEngine.stopNote(part, event.data1)
+                    MidiController.MidiEvent.Type.POLY_AFTERTOUCH,
+                    MidiController.MidiEvent.Type.CHANNEL_PRESSURE ->
+                        audioEngine.setPartPressure(part, event.data2.coerceAtLeast(event.data1) / 127f)
                     MidiController.MidiEvent.Type.CONTROL_CHANGE -> when (event.data1) {
+                        1 -> audioEngine.setPartModulation(part, event.data2 / 127f)
                         7 -> audioEngine.setPartVolume(part, event.data2 / 127f)
                         64 -> audioEngine.setPartSustain(part, event.data2 >= 64)
                         120, 123 -> audioEngine.stopNote(part)
+                        121 -> {
+                            audioEngine.setPartModulation(part, 0f)
+                            audioEngine.setPartPressure(part, 0f)
+                            audioEngine.setPartPitchBend(part, 0f)
+                            audioEngine.setPartSustain(part, false)
+                        }
                     }
                     MidiController.MidiEvent.Type.PITCH_BEND -> {
                         val raw = (event.data2 shl 7) or event.data1
@@ -506,8 +516,14 @@ class MainActivity : Activity() {
                 setBackgroundColor(if (index % 7 == 0) Color.rgb(225, 230, 238) else Color.WHITE)
                 setOnTouchListener { _, event ->
                     when (event.action) {
-                        MotionEvent.ACTION_DOWN -> audioEngine.playNote(partForKeys, 60 + index, frequencies[index])
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> audioEngine.stopNote(partForKeys, 60 + index)
+                        MotionEvent.ACTION_DOWN -> {
+                            audioEngine.playNote(partForKeys, 60 + index, frequencies[index])
+                            midiController.sendNoteOn(partForKeys, 60 + index, 100)
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            audioEngine.stopNote(partForKeys, 60 + index)
+                            midiController.sendNoteOff(partForKeys, 60 + index)
+                        }
                     }
                     true
                 }
