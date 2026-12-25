@@ -153,6 +153,7 @@ public:
     }
 
     void stopAll() {
+        for (auto& sustain : partSustain_) sustain.store(false, std::memory_order_relaxed);
         for (auto& part : voices_) {
             for (auto& voice : part) {
                 voice.sustained.store(false, std::memory_order_relaxed);
