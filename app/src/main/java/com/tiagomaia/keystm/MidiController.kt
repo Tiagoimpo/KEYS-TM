@@ -100,6 +100,7 @@ class MidiController(
         }, mainHandler)
     }
 
+    @Synchronized
     private fun resetParser() {
         runningStatus = 0
         currentStatus = 0
@@ -109,6 +110,7 @@ class MidiController(
         inSysEx = false
     }
 
+    @Synchronized
     private fun parseBytes(data: ByteArray, offset: Int, count: Int) {
         val end = (offset + count).coerceAtMost(data.size)
         var index = offset.coerceAtLeast(0)
