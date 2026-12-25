@@ -26,7 +26,7 @@ class MidiController(
         enum class Type { NOTE_ON, NOTE_OFF, CONTROL_CHANGE, PITCH_BEND, PROGRAM_CHANGE }
     }
 
-    private val manager = context.getSystemService(Context.MIDI_SERVICE) as MidiManager
+    private val manager = context.getSystemService(Context.MIDI_SERVICE) as? MidiManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var device: MidiDevice? = null
     private var outputPort: android.media.midi.MidiOutputPort? = null
@@ -42,17 +42,22 @@ class MidiController(
     private var inSysEx = false
 
     fun availableDevices(): List<MidiDeviceInfo> =
-        manager.devices.filter { it.outputPortCount > 0 }
+        manager?.devices?.filter { it.outputPortCount > 0 }.orEmpty()
 
     fun deviceName(info: MidiDeviceInfo): String =
         info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Dispositivo MIDI #${info.id}"
 
     fun connect(info: MidiDeviceInfo) {
+        val midiManager = manager
+        if (midiManager == null) {
+            postStatus("Este Android não disponibiliza o serviço MIDI.")
+            return
+        }
         disconnect()
         resetParser()
         selectedDeviceId = info.id
         postStatus("Conectando a ${deviceName(info)}...")
-        manager.openDevice(info, { opened ->
+        midiManager.openDevice(info, { opened ->
             if (opened == null) {
                 postStatus("Não foi possível abrir o dispositivo MIDI.")
                 return@openDevice
@@ -110,7 +115,7 @@ class MidiController(
                 continue
             }
 
-            if (value and 0x80 != 0) {
+            if ((value and 0x80) != 0) {
                 if (value == 0xF0) {
                     inSysEx = true
                     runningStatus = 0
