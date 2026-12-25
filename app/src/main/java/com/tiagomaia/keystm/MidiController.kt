@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiManager
+import android.media.midi.MidiInputPort
 import android.media.midi.MidiReceiver
 import android.os.Handler
 import android.os.Looper
@@ -23,13 +24,14 @@ class MidiController(
         val data1: Int = 0,
         val data2: Int = 0
     ) {
-        enum class Type { NOTE_ON, NOTE_OFF, CONTROL_CHANGE, PITCH_BEND, PROGRAM_CHANGE }
+        enum class Type { NOTE_ON, NOTE_OFF, POLY_AFTERTOUCH, CONTROL_CHANGE, PROGRAM_CHANGE, CHANNEL_PRESSURE, PITCH_BEND }
     }
 
     private val manager = context.getSystemService(Context.MIDI_SERVICE) as? MidiManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var device: MidiDevice? = null
     private var outputPort: android.media.midi.MidiOutputPort? = null
+    private var inputPort: MidiInputPort? = null
     private var receiver: MidiReceiver? = null
     @Volatile private var selectedDeviceId: Int? = null
 
@@ -42,7 +44,7 @@ class MidiController(
     private var inSysEx = false
 
     fun availableDevices(): List<MidiDeviceInfo> =
-        manager?.devices?.filter { it.outputPortCount > 0 }.orEmpty()
+        manager?.devices?.filter { it.outputPortCount > 0 || it.inputPortCount > 0 }.orEmpty()
 
     fun deviceName(info: MidiDeviceInfo): String =
         info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Dispositivo MIDI #${info.id}"
@@ -66,9 +68,10 @@ class MidiController(
                 opened.close()
                 return@openDevice
             }
-            val port = opened.openOutputPort(0)
-            if (port == null) {
-                postStatus("O dispositivo não disponibilizou uma porta de saída MIDI.")
+            val receivePort = if (info.outputPortCount > 0) opened.openOutputPort(0) else null
+            val sendPort = if (info.inputPortCount > 0) opened.openInputPort(0) else null
+            if (receivePort == null && sendPort == null) {
+                postStatus("O dispositivo não disponibilizou portas MIDI compatíveis.")
                 opened.close()
                 return@openDevice
             }
@@ -78,13 +81,19 @@ class MidiController(
                 }
             }
             try {
-                port.connect(midiReceiver)
+                receivePort?.connect(midiReceiver)
                 device = opened
-                outputPort = port
+                outputPort = receivePort
+                inputPort = sendPort
                 receiver = midiReceiver
-                postStatus("MIDI IN conectado: ${deviceName(info)}")
+                val directions = listOfNotNull(
+                    if (receivePort != null) "IN" else null,
+                    if (sendPort != null) "OUT" else null
+                ).joinToString("/")
+                postStatus("MIDI $directions conectado: ${deviceName(info)}")
             } catch (error: Exception) {
-                try { port.close() } catch (_: Exception) {}
+                try { receivePort?.close() } catch (_: Exception) {}
+                try { sendPort?.close() } catch (_: Exception) {}
                 opened.close()
                 postStatus("Falha ao conectar MIDI: ${error.message ?: "erro desconhecido"}")
             }
@@ -185,12 +194,46 @@ class MidiController(
                 if (data2 == 0) MidiEvent.Type.NOTE_OFF else MidiEvent.Type.NOTE_ON,
                 channel, data1, data2
             )
+            0xA0 -> MidiEvent(MidiEvent.Type.POLY_AFTERTOUCH, channel, data1, data2)
             0xB0 -> MidiEvent(MidiEvent.Type.CONTROL_CHANGE, channel, data1, data2)
+            0xD0 -> MidiEvent(MidiEvent.Type.CHANNEL_PRESSURE, channel, data1, 0)
             0xE0 -> MidiEvent(MidiEvent.Type.PITCH_BEND, channel, data1, data2)
             0xC0 -> MidiEvent(MidiEvent.Type.PROGRAM_CHANGE, channel, data1, 0)
             else -> null
         }
         if (event != null) onEvent(event)
+    }
+
+    private fun sendMessage(status: Int, data1: Int, data2: Int = 0, length: Int = 3) {
+        val port = inputPort ?: return
+        val bytes = if (length == 2) byteArrayOf(status.toByte(), (data1 and 0x7F).toByte())
+            else byteArrayOf(status.toByte(), (data1 and 0x7F).toByte(), (data2 and 0x7F).toByte())
+        try { port.send(bytes, 0, bytes.size, System.nanoTime()) } catch (error: Exception) {
+            postStatus("Falha no MIDI OUT: ${error.message ?: "erro desconhecido"}")
+        }
+    }
+
+    fun sendNoteOn(channel: Int, note: Int, velocity: Int) {
+        if (channel in 0..15 && note in 0..127) sendMessage(0x90 or channel, note, velocity.coerceIn(0, 127))
+    }
+
+    fun sendNoteOff(channel: Int, note: Int, velocity: Int = 0) {
+        if (channel in 0..15 && note in 0..127) sendMessage(0x80 or channel, note, velocity.coerceIn(0, 127))
+    }
+
+    fun sendControlChange(channel: Int, controller: Int, value: Int) {
+        if (channel in 0..15 && controller in 0..127) sendMessage(0xB0 or channel, controller, value.coerceIn(0, 127))
+    }
+
+    fun sendPitchBend(channel: Int, value14Bit: Int) {
+        if (channel in 0..15) {
+            val value = value14Bit.coerceIn(0, 16383)
+            sendMessage(0xE0 or channel, value and 0x7F, (value shr 7) and 0x7F)
+        }
+    }
+
+    fun sendProgramChange(channel: Int, program: Int) {
+        if (channel in 0..15) sendMessage(0xC0 or channel, program, length = 2)
     }
 
     private fun postStatus(message: String) {
@@ -201,9 +244,11 @@ class MidiController(
         selectedDeviceId = null
         try { receiver?.let { outputPort?.disconnect(it) } } catch (_: Exception) {}
         try { outputPort?.close() } catch (_: Exception) {}
+        try { inputPort?.close() } catch (_: Exception) {}
         try { device?.close() } catch (_: Exception) {}
         receiver = null
         outputPort = null
+        inputPort = null
         device = null
         resetParser()
         postStatus("MIDI desconectado.")
