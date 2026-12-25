@@ -537,7 +537,7 @@ class MainActivity : Activity() {
         }
         for (i in 0 until 8) {
             soundModuleRow.addView(Button(this).apply {
-                text = "P${i + 1}\\n${waveformNames[partWaveforms[i]]}"
+                text = "P${i + 1}\n${waveformNames[partWaveforms[i]]}"
                 textSize = 7f
                 minHeight = 46
                 setPadding(1, 0, 1, 0)
