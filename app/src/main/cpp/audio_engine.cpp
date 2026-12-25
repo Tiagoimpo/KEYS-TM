@@ -28,6 +28,7 @@ public:
     AudioEngine() {
         for (auto& volume : partVolumes_) volume.store(0.8f);
         for (auto& pan : partPans_) pan.store(0.0f);
+        for (auto& waveform : partWaveforms_) waveform.store(0);
         masterVolume_.store(0.85f);
     }
 
@@ -72,6 +73,10 @@ public:
 
     void setPartPan(int part, float value) {
         if (validPart(part)) partPans_[part].store(std::clamp(value, -1.0f, 1.0f), std::memory_order_relaxed);
+    }
+
+    void setPartWaveform(int part, int waveform) {
+        if (validPart(part)) partWaveforms_[part].store(std::clamp(waveform, 0, 3), std::memory_order_relaxed);
     }
 
     void setMasterVolume(float value) {
@@ -134,6 +139,7 @@ public:
             for (int part = 0; part < kParts; ++part) {
                 const float partGain = partVolumes_[part].load(std::memory_order_relaxed);
                 const float pan = partPans_[part].load(std::memory_order_relaxed);
+                const int waveform = partWaveforms_[part].load(std::memory_order_relaxed);
                 const float leftPan = std::sqrt((1.0f - pan) * 0.5f);
                 const float rightPan = std::sqrt((1.0f + pan) * 0.5f);
                 float partSample = 0.0f;
@@ -156,7 +162,12 @@ public:
 
                     if (hz > 0.0f && voice.envelope > 0.0001f) {
                         ++activeVoices;
-                        partSample += std::sin(voice.phase) * voice.envelope;
+                        const float phase = voice.phase / (2.0f * kPi);
+                        float wave = std::sin(voice.phase);
+                        if (waveform == 1) wave = 2.0f * phase - 1.0f;
+                        else if (waveform == 2) wave = phase < 0.5f ? 1.0f : -1.0f;
+                        else if (waveform == 3) wave = 1.0f - 4.0f * std::fabs(phase - 0.5f);
+                        partSample += wave * voice.envelope;
                         voice.phase += (2.0f * kPi * hz) / sampleRate_;
                         if (voice.phase >= 2.0f * kPi) voice.phase -= 2.0f * kPi;
                     }
@@ -198,6 +209,7 @@ private:
     std::array<std::array<Voice, kPolyphonyPerPart>, kParts> voices_{};
     std::array<std::atomic<float>, kParts> partVolumes_{};
     std::array<std::atomic<float>, kParts> partPans_{};
+    std::array<std::atomic<int>, kParts> partWaveforms_{};
     std::atomic<float> masterVolume_{0.85f};
     std::shared_ptr<oboe::AudioStream> stream_;
     float sampleRate_ = 48000.0f;
@@ -227,6 +239,10 @@ Java_com_tiagomaia_keystm_AudioEngine_nativeSetPartVolume(JNIEnv*, jobject, jlon
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiagomaia_keystm_AudioEngine_nativeSetPartPan(JNIEnv*, jobject, jlong handle, jint part, jfloat value) {
     if (auto* engine = reinterpret_cast<AudioEngine*>(handle)) engine->setPartPan(part, value);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_keystm_AudioEngine_nativeSetPartWaveform(JNIEnv*, jobject, jlong handle, jint part, jint waveform) {
+    if (auto* engine = reinterpret_cast<AudioEngine*>(handle)) engine->setPartWaveform(part, waveform);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiagomaia_keystm_AudioEngine_nativeSetMasterVolume(JNIEnv*, jobject, jlong handle, jfloat value) {
