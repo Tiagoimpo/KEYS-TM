@@ -435,7 +435,7 @@ class MainActivity : Activity() {
             listOf("CONCERT GRAND", "BRIGHT GRAND", "STUDIO GRAND", "VINTAGE EP")[selectedProgram % 4],
             20f, Color.WHITE, true
         ).apply { setPadding(0, 5, 0, 2) })
-        display.addView(label("PIANO  •  STEREO  •  TM SOUND ENGINE", 9f, Color.LTGRAY))
+        display.addView(label("SELETOR VISUAL • TIMBRES POR PART NO MIXER", 9f, Color.LTGRAY))
         content.addView(display, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 10) })
         val programButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         for (i in 0 until 4) {
@@ -528,6 +528,38 @@ class MainActivity : Activity() {
         }
         rows.addView(faderRow, LinearLayout.LayoutParams(-1, -2))
 
+        rows.addView(label("MÓDULOS DE SOM • TIMBRE POR PART", 11f, Color.WHITE, true).apply {
+            setPadding(4, 8, 4, 4)
+        })
+        val soundModuleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        for (i in 0 until 8) {
+            soundModuleRow.addView(Button(this).apply {
+                text = "P${i + 1}\\n${waveformNames[partWaveforms[i]]}"
+                textSize = 7f
+                minHeight = 46
+                setPadding(1, 0, 1, 0)
+                setTextColor(Color.WHITE)
+                setBackgroundColor(if (i == selectedPart) selectedTheme.accent else selectedTheme.button)
+                setOnClickListener {
+                    val choices = arrayOf("Seno • suave", "Serra • synth", "Quadrada • lead", "Triangular • macio")
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("SOM DA PART ${(i + 1).toString().padStart(2, '0')}")
+                        .setItems(choices) { _, which ->
+                            partWaveforms[i] = which
+                            audioEngine.setPartWaveform(i, which)
+                            getSharedPreferences("tm_teclas_preferences", MODE_PRIVATE).edit()
+                                .putInt("part_waveform_$i", which).apply()
+                            showMixer()
+                        }
+                        .show()
+                }
+            }, LinearLayout.LayoutParams(0, 48, 1f).apply { setMargins(1, 0, 1, 0) })
+        }
+        rows.addView(soundModuleRow, LinearLayout.LayoutParams(-1, -2))
+
         // Eight compact hardware-style PAN knobs, wired to the existing audio engine.
         val panRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -602,7 +634,43 @@ class MainActivity : Activity() {
             }
         }
         content.addView(themeSpinner, LinearLayout.LayoutParams(-1, 48).apply { setMargins(0, 0, 0, 18) })
-        content.addView(label("Atualização do aplicativo", 15f, Color.WHITE, true))
+        content.addView(label("ESTILO DO FADER", 14f, Color.WHITE, true).apply { setPadding(0, 12, 0, 4) })
+        val faderStyleSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Yamaha Montage M • Realista", "Nord • Compacto", "Slim • Minimalista"))
+            setSelection(when (selectedFaderStyle) { "nord" -> 1; "slim" -> 2; else -> 0 })
+        }
+        faderStyleSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedFaderStyle = listOf("montage", "nord", "slim")[position]
+                getSharedPreferences("tm_teclas_preferences", MODE_PRIVATE).edit().putString("fader_style", selectedFaderStyle).apply()
+            }
+        }
+        content.addView(faderStyleSpinner, LinearLayout.LayoutParams(-1, 48))
+        content.addView(label("ESTILO DA BARRA", 14f, Color.WHITE, true).apply { setPadding(0, 10, 0, 4) })
+        val barStyleSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("LED segmentado", "Barra contínua", "Medidor de 16 níveis"))
+            setSelection(when (selectedBarStyle) { "solid" -> 1; "meter" -> 2; else -> 0 })
+        }
+        barStyleSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedBarStyle = listOf("led", "solid", "meter")[position]
+                getSharedPreferences("tm_teclas_preferences", MODE_PRIVATE).edit().putString("fader_bar_style", selectedBarStyle).apply()
+            }
+        }
+        content.addView(barStyleSpinner, LinearLayout.LayoutParams(-1, 48))
+        content.addView(Button(this).apply {
+            text = if (selectedFaderBorder) "BORDA DO FADER: ATIVADA" else "BORDA DO FADER: DESATIVADA"
+            setOnClickListener {
+                selectedFaderBorder = !selectedFaderBorder
+                getSharedPreferences("tm_teclas_preferences", MODE_PRIVATE).edit().putBoolean("fader_border", selectedFaderBorder).apply()
+                showSettings()
+            }
+        }, LinearLayout.LayoutParams(-1, 48))
+        content.addView(label("Atualização do aplicativo", 15f, Color.WHITE, true).apply { setPadding(0, 14, 0, 0) })
         content.addView(label("Verifique se existe uma nova versão do KEYS TM.", 13f, Color.LTGRAY).apply {
             setPadding(0, 8, 0, 12)
         })
