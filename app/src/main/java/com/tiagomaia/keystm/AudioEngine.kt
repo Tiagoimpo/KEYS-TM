@@ -1,107 +1,76 @@
 package com.tiagomaia.keystm
 
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
-import kotlin.math.PI
-import kotlin.math.sin
-
-/**
- * Simple eight-voice PCM synthesizer foundation.
- * SoundFont/SF2 sample playback is a later engine milestone.
- */
+/** Kotlin control surface for the native Oboe synthesizer. */
 class AudioEngine {
-    @Volatile private var running = false
-    @Volatile private var track: AudioTrack? = null
-    private var worker: Thread? = null
-    private val frequencies = DoubleArray(8)
-    private val volumes = FloatArray(8) { 0.8f }
-    @Volatile private var master = 0.85f
-    private val phases = DoubleArray(8)
+    private var handle: Long = 0L
+    @Volatile var errorMessage: String? = null
+        private set
+    val isReady: Boolean get() = handle != 0L
+    @Volatile private var testToneMode = false
+    @Volatile private var testCallback: ((String) -> Unit)? = null
 
-    @Synchronized fun setPartVolume(part: Int, value: Float) {
-        if (part in 0..7) volumes[part] = value.coerceIn(0f, 1f)
+    init {
+        try {
+            System.loadLibrary("keystm_audio")
+            handle = nativeCreate()
+            if (handle == 0L || !nativeStart(handle)) {
+                if (handle != 0L) nativeDestroy(handle)
+                handle = 0L
+                errorMessage = "Não foi possível abrir a saída de áudio Oboe."
+            }
+        } catch (error: Throwable) {
+            if (handle != 0L) {
+                try { nativeDestroy(handle) } catch (_: Throwable) {}
+            }
+            handle = 0L
+            errorMessage = error.message ?: "Falha ao carregar o motor nativo."
+        }
+    }
+
+    fun setPartVolume(part: Int, value: Float) {
+        if (part in 0..7 && handle != 0L) nativeSetPartVolume(handle, part, value.coerceIn(0f, 1f))
+    }
+
+    fun setPartPan(part: Int, value: Float) {
+        if (part in 0..7 && handle != 0L) nativeSetPartPan(handle, part, value.coerceIn(-1f, 1f))
     }
 
     fun setMasterVolume(value: Float) {
-        master = value.coerceIn(0f, 1f)
+        if (handle != 0L) nativeSetMasterVolume(handle, value.coerceIn(0f, 1f))
     }
 
-    @Synchronized fun playNote(part: Int, frequency: Double) {
-        if (part !in 0..7) return
-        frequencies[part] = frequency.coerceIn(20.0, 4_000.0)
-        ensureMixer()
+    fun playNote(part: Int, frequency: Double) = playNote(part, 0, frequency)
+
+    fun playNote(part: Int, noteId: Int, frequency: Double) {
+        if (part in 0..7 && noteId in 0..127 && handle != 0L) {
+            nativeNoteOn(handle, part, noteId, frequency.coerceIn(20.0, 4_000.0).toFloat())
+        }
     }
 
-    @Synchronized fun stopNote(part: Int) {
-        if (part in 0..7) frequencies[part] = 0.0
+    fun stopNote(part: Int) {
+        if (part in 0..7 && handle != 0L) nativeStopPart(handle, part)
     }
 
-    @Synchronized fun stopAll() {
-        for (i in frequencies.indices) frequencies[i] = 0.0
+    fun stopNote(part: Int, noteId: Int) {
+        if (part in 0..7 && noteId in 0..127 && handle != 0L) nativeNoteOff(handle, part, noteId)
+    }
+
+    fun stopAll() {
+        if (handle != 0L) nativeStopAll(handle)
         stopTestTone()
-    }
-
-    private fun ensureMixer() {
-        if (running) return
-        running = true
-        worker = Thread {
-            var localTrack: AudioTrack? = null
-            try {
-                val sampleRate = 48_000
-                val minBuffer = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                if (minBuffer <= 0) throw IllegalStateException("Buffer de áudio inválido: $minBuffer")
-                localTrack = AudioTrack.Builder()
-                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                    .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                    .setBufferSizeInBytes(maxOf(minBuffer, 8_192))
-                    .setTransferMode(AudioTrack.MODE_STREAM).build()
-                if (localTrack.state != AudioTrack.STATE_INITIALIZED) throw IllegalStateException("AudioTrack não inicializou")
-                track = localTrack
-                localTrack.play()
-                val buffer = ShortArray(512)
-                while (running) {
-                    for (frame in buffer.indices) {
-                        var sample = 0.0
-                        synchronized(this) {
-                            for (part in 0..7) {
-                                val hz = frequencies[part]
-                                if (hz > 0.0) {
-                                    sample += sin(phases[part]) * volumes[part]
-                                    phases[part] += 2.0 * PI * hz / sampleRate
-                                    if (phases[part] >= 2.0 * PI) phases[part] -= 2.0 * PI
-                                }
-                            }
-                        }
-                        val scaled = (sample / 8.0 * master * 24_000.0).toInt()
-                        buffer[frame] = scaled.coerceIn(-32_000, 32_000).toShort()
-                    }
-                    val written = localTrack.write(buffer, 0, buffer.size)
-                    if (written < 0) throw IllegalStateException("Falha de áudio: $written")
-                }
-            } catch (_: Exception) {
-            } finally {
-                try { localTrack?.stop() } catch (_: Exception) {}
-                localTrack?.release()
-                if (track === localTrack) track = null
-                running = false
-            }
-        }.also { it.name = "KEYS-TM-Mixer"; it.start() }
     }
 
     fun playTestTone(onStatus: (String) -> Unit) {
         stopAll()
-        playNote(0, 440.0)
-        onStatus("Teste de 440 Hz iniciado. Toque PARAR para interromper.")
+        if (!isReady) {
+            onStatus("Motor de áudio indisponível: ${errorMessage ?: "erro desconhecido"}")
+            return
+        }
+        playNote(0, 127, 440.0)
         testToneMode = true
         testCallback = onStatus
+        onStatus("Teste de 440 Hz iniciado. Toque PARAR para interromper.")
     }
-
-    @Volatile private var testToneMode = false
-    @Volatile private var testCallback: ((String) -> Unit)? = null
 
     private fun stopTestTone() {
         if (testToneMode) testCallback?.invoke("Teste de áudio interrompido.")
@@ -111,10 +80,24 @@ class AudioEngine {
 
     fun stop() = stopAll()
 
+    @Synchronized
     fun release() {
         stopAll()
-        running = false
-        try { track?.pause(); track?.flush() } catch (_: Exception) {}
-        worker = null
+        val current = handle
+        handle = 0L
+        if (current != 0L) {
+            try { nativeDestroy(current) } catch (_: Throwable) {}
+        }
     }
+
+    private external fun nativeCreate(): Long
+    private external fun nativeStart(handle: Long): Boolean
+    private external fun nativeDestroy(handle: Long)
+    private external fun nativeSetPartVolume(handle: Long, part: Int, value: Float)
+    private external fun nativeSetPartPan(handle: Long, part: Int, value: Float)
+    private external fun nativeSetMasterVolume(handle: Long, value: Float)
+    private external fun nativeNoteOn(handle: Long, part: Int, noteId: Int, frequency: Float)
+    private external fun nativeNoteOff(handle: Long, part: Int, noteId: Int)
+    private external fun nativeStopPart(handle: Long, part: Int)
+    private external fun nativeStopAll(handle: Long)
 }
