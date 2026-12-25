@@ -18,6 +18,8 @@ struct Voice {
     std::atomic<float> frequency{0.0f};
     std::atomic<bool> gate{false};
     std::atomic<int> noteId{-1};
+    std::atomic<float> velocity{1.0f};
+    std::atomic<bool> sustained{false};
     float phase = 0.0f;
     float envelope = 0.0f;
 };
@@ -29,6 +31,8 @@ public:
         for (auto& volume : partVolumes_) volume.store(0.8f);
         for (auto& pan : partPans_) pan.store(0.0f);
         for (auto& waveform : partWaveforms_) waveform.store(0);
+        for (auto& sustain : partSustain_) sustain.store(false);
+        for (auto& pitch : partPitchRatio_) pitch.store(1.0f);
         masterVolume_.store(0.85f);
     }
 
@@ -83,7 +87,25 @@ public:
         masterVolume_.store(clamp01(value), std::memory_order_relaxed);
     }
 
-    void noteOn(int part, int noteId, float frequency) {
+    void setPartSustain(int part, bool enabled) {
+        if (!validPart(part)) return;
+        partSustain_[part].store(enabled, std::memory_order_release);
+        if (!enabled) {
+            for (auto& voice : voices_[part]) {
+                if (voice.sustained.exchange(false, std::memory_order_acq_rel)) {
+                    voice.gate.store(false, std::memory_order_release);
+                }
+            }
+        }
+    }
+
+    void setPartPitchBend(int part, float normalized) {
+        if (!validPart(part)) return;
+        const float semitones = std::clamp(normalized, -1.0f, 1.0f) * 2.0f;
+        partPitchRatio_[part].store(std::pow(2.0f, semitones / 12.0f), std::memory_order_relaxed);
+    }
+
+    void noteOn(int part, int noteId, float frequency, float velocity) {
         if (!validPart(part) || noteId < 0 || noteId >= kMidiNotes) return;
 
         Voice* selected = nullptr;
@@ -102,6 +124,8 @@ public:
         if (!selected) selected = freeVoice ? freeVoice : (releasingVoice ? releasingVoice : &voices_[part][0]);
         selected->noteId.store(noteId, std::memory_order_relaxed);
         selected->frequency.store(std::clamp(frequency, 20.0f, 4000.0f), std::memory_order_relaxed);
+        selected->velocity.store(std::clamp(velocity, 0.0f, 1.0f), std::memory_order_relaxed);
+        selected->sustained.store(false, std::memory_order_relaxed);
         selected->gate.store(true, std::memory_order_release);
     }
 
@@ -109,7 +133,11 @@ public:
         if (!validPart(part) || noteId < 0 || noteId >= kMidiNotes) return;
         for (auto& voice : voices_[part]) {
             if (voice.noteId.load(std::memory_order_relaxed) == noteId) {
-                voice.gate.store(false, std::memory_order_release);
+                if (partSustain_[part].load(std::memory_order_acquire)) {
+                    voice.sustained.store(true, std::memory_order_release);
+                } else {
+                    voice.gate.store(false, std::memory_order_release);
+                }
                 return;
             }
         }
@@ -117,12 +145,19 @@ public:
 
     void stopPart(int part) {
         if (!validPart(part)) return;
-        for (auto& voice : voices_[part]) voice.gate.store(false, std::memory_order_release);
+        partSustain_[part].store(false, std::memory_order_relaxed);
+        for (auto& voice : voices_[part]) {
+            voice.sustained.store(false, std::memory_order_relaxed);
+            voice.gate.store(false, std::memory_order_release);
+        }
     }
 
     void stopAll() {
         for (auto& part : voices_) {
-            for (auto& voice : part) voice.gate.store(false, std::memory_order_release);
+            for (auto& voice : part) {
+                voice.sustained.store(false, std::memory_order_relaxed);
+                voice.gate.store(false, std::memory_order_release);
+            }
         }
     }
 
@@ -140,6 +175,7 @@ public:
                 const float partGain = partVolumes_[part].load(std::memory_order_relaxed);
                 const float pan = partPans_[part].load(std::memory_order_relaxed);
                 const int waveform = partWaveforms_[part].load(std::memory_order_relaxed);
+                const float pitchRatio = partPitchRatio_[part].load(std::memory_order_relaxed);
                 const float leftPan = std::sqrt((1.0f - pan) * 0.5f);
                 const float rightPan = std::sqrt((1.0f + pan) * 0.5f);
                 float partSample = 0.0f;
@@ -167,8 +203,9 @@ public:
                         if (waveform == 1) wave = 2.0f * phase - 1.0f;
                         else if (waveform == 2) wave = phase < 0.5f ? 1.0f : -1.0f;
                         else if (waveform == 3) wave = 1.0f - 4.0f * std::fabs(phase - 0.5f);
-                        partSample += wave * voice.envelope;
-                        voice.phase += (2.0f * kPi * hz) / sampleRate_;
+                        const float velocity = voice.velocity.load(std::memory_order_relaxed);
+                        partSample += wave * voice.envelope * velocity;
+                        voice.phase += (2.0f * kPi * hz * pitchRatio) / sampleRate_;
                         if (voice.phase >= 2.0f * kPi) voice.phase -= 2.0f * kPi;
                     }
                 }
@@ -210,6 +247,8 @@ private:
     std::array<std::atomic<float>, kParts> partVolumes_{};
     std::array<std::atomic<float>, kParts> partPans_{};
     std::array<std::atomic<int>, kParts> partWaveforms_{};
+    std::array<std::atomic<bool>, kParts> partSustain_{};
+    std::array<std::atomic<float>, kParts> partPitchRatio_{};
     std::atomic<float> masterVolume_{0.85f};
     std::shared_ptr<oboe::AudioStream> stream_;
     float sampleRate_ = 48000.0f;
@@ -249,8 +288,16 @@ Java_com_tiagomaia_keystm_AudioEngine_nativeSetMasterVolume(JNIEnv*, jobject, jl
     if (auto* engine = reinterpret_cast<AudioEngine*>(handle)) engine->setMasterVolume(value);
 }
 extern "C" JNIEXPORT void JNICALL
-Java_com_tiagomaia_keystm_AudioEngine_nativeNoteOn(JNIEnv*, jobject, jlong handle, jint part, jint noteId, jfloat frequency) {
-    if (auto* engine = reinterpret_cast<AudioEngine*>(handle)) engine->noteOn(part, noteId, frequency);
+Java_com_tiagomaia_keystm_AudioEngine_nativeSetPartSustain(JNIEnv*, jobject, jlong handle, jint part, jboolean enabled) {
+    if (auto* engine = reinterpret_cast<AudioEngine*>(handle)) engine->setPartSustain(part, enabled == JNI_TRUE);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_keystm_AudioEngine_nativeSetPartPitchBend(JNIEnv*, jobject, jlong handle, jint part, jfloat value) {
+    if (auto* engine = reinterpret_cast<AudioEngine*>(handle)) engine->setPartPitchBend(part, value);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_keystm_AudioEngine_nativeNoteOn(JNIEnv*, jobject, jlong handle, jint part, jint noteId, jfloat frequency, jfloat velocity) {
+    if (auto* engine = reinterpret_cast<AudioEngine*>(handle)) engine->noteOn(part, noteId, frequency, velocity);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiagomaia_keystm_AudioEngine_nativeNoteOff(JNIEnv*, jobject, jlong handle, jint part, jint noteId) {
