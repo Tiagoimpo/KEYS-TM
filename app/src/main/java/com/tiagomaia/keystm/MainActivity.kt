@@ -484,7 +484,7 @@ class MainActivity : Activity() {
                 textSize = 10f
                 setTextColor(Color.WHITE)
                 setBackgroundColor(if (selectedProgram == i) selectedTheme.accent else selectedTheme.button)
-                setOnClickListener { selectedProgram = i; showKeyboard() }
+                setOnClickListener { selectedProgram = i; midiController.sendProgramChange(selectedPart, selectedProgram); showKeyboard() }
             }, LinearLayout.LayoutParams(0, 38, 1f).apply { setMargins(2, 0, 2, 8) })
         }
         content.addView(programButtons)
@@ -568,6 +568,7 @@ class MainActivity : Activity() {
                 MontageRedFader(i, partVolumes[i]) { progress ->
                     partVolumes[i] = progress
                     audioEngine.setPartVolume(i, progress / 100f)
+                    midiController.sendControlChange(i, 7, (progress * 127 / 100))
                 },
                 LinearLayout.LayoutParams(-1, 178)
             )
