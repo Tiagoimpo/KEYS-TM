@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private var latestUpdate: AppUpdater.UpdateInfo? = null
     private var selectedPart = 0
     private val partVolumes = IntArray(8) { 80 }
+    private val partPans = IntArray(8) { 0 }
     private var masterVolume = 85
     private var selectedProgram = 0
     private var selectedTheme = KeyboardTheme.all.first()
@@ -323,6 +324,78 @@ class MainActivity : Activity() {
         }
     }
 
+    // Compact physical-style PAN knob; drag horizontally to change the real PART pan.
+    private inner class HardwarePanKnob(
+        private val part: Int,
+        initialValue: Int,
+        private val onValueChanged: (Int) -> Unit
+    ) : View(this@MainActivity) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val density = resources.displayMetrics.density
+        private var value = initialValue.coerceIn(-100, 100)
+        private fun dp(v: Float) = v * density
+
+        init { isFocusable = true; contentDescription = "Pan da PART ${part + 1}: ${value}" }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            setMeasuredDimension(resolveSize(dp(48f).toInt(), widthMeasureSpec), resolveSize(dp(52f).toInt(), heightMeasureSpec))
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f - dp(2f)
+            val radius = dp(17f)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.rgb(5, 7, 9)
+            canvas.drawCircle(cx, cy + dp(2f), radius + dp(2f), paint)
+            paint.shader = LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius,
+                intArrayOf(Color.rgb(91, 98, 105), selectedTheme.button, Color.rgb(12, 15, 18)), null, Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.shader = null
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(1f)
+            paint.color = Color.rgb(115, 123, 130)
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.style = Paint.Style.FILL
+            val angle = Math.toRadians((-135.0 + (value + 100) / 200.0 * 270.0))
+            val endX = cx + kotlin.math.cos(angle).toFloat() * dp(12f)
+            val endY = cy + kotlin.math.sin(angle).toFloat() * dp(12f)
+            paint.color = selectedTheme.accent
+            canvas.drawCircle(endX, endY, dp(2.3f), paint)
+            paint.color = Color.WHITE
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = dp(8f)
+            paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            canvas.drawText(value.toString(), cx, height - dp(1f), paint)
+        }
+
+        private fun updateFromTouch(x: Float) {
+            val next = (((x / width.coerceAtLeast(1)) * 200f) - 100f).toInt().coerceIn(-100, 100)
+            if (next != value) {
+                value = next
+                contentDescription = "Pan da PART ${part + 1}: ${value}"
+                onValueChanged(value)
+                invalidate()
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.action) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    updateFromTouch(event.x)
+                    return true
+                }
+                MotionEvent.ACTION_UP -> { updateFromTouch(event.x); performClick(); return true }
+                MotionEvent.ACTION_CANCEL -> return true
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean { super.performClick(); return true }
+    }
+
     private fun showKeyboard() {
         clearContent("TECLADO • 8 PARTS")
         val display = LinearLayout(this).apply {
@@ -431,6 +504,26 @@ class MainActivity : Activity() {
             faderRow.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
         }
         rows.addView(faderRow, LinearLayout.LayoutParams(-1, -2))
+
+        // Eight compact hardware-style PAN knobs, wired to the existing audio engine.
+        val panRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 2, 0, 8)
+        }
+        for (i in 0 until 8) {
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            column.addView(label("PAN", 8f, Color.LTGRAY, true).apply { gravity = Gravity.CENTER })
+            column.addView(HardwarePanKnob(i, partPans[i]) { value ->
+                partPans[i] = value
+                audioEngine.setPartPan(i, value / 100f)
+            })
+            panRow.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        rows.addView(panRow, LinearLayout.LayoutParams(-1, -2))
 
         // Master control is preserved independently from the eight PART faders.
         val masterRow = LinearLayout(this).apply {
