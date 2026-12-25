@@ -5,6 +5,11 @@ import android.os.Bundle
 import android.os.Build
 import android.view.WindowInsets
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -147,6 +152,127 @@ class MainActivity : Activity() {
         })
     }
 
+    // Realistic MONTAGE-inspired red LED fader. Touch input remains connected to the audio engine.
+    private inner class MontageRedFader(
+        private val part: Int,
+        initialValue: Int,
+        private val onValueChanged: (Int) -> Unit
+    ) : View(this@MainActivity) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val density = resources.displayMetrics.density
+        private var currentValue = initialValue.coerceIn(0, 100)
+        private fun dp(value: Float) = value * density
+
+        init {
+            isFocusable = true
+            contentDescription = "Fader da PART ${part + 1}, volume ${currentValue}%"
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val desiredWidth = dp(42f).toInt()
+            val desiredHeight = dp(178f).toInt()
+            setMeasuredDimension(
+                resolveSize(desiredWidth, widthMeasureSpec),
+                resolveSize(desiredHeight, heightMeasureSpec)
+            )
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val top = dp(9f)
+            val bottom = height - dp(9f)
+            val trackHeight = bottom - top
+
+            // Recessed black slot and subtle metal surround.
+            paint.style = Paint.Style.FILL
+            paint.color = Color.rgb(5, 8, 12)
+            canvas.drawRoundRect(RectF(cx - dp(5f), top, cx + dp(5f), bottom), dp(5f), dp(5f), paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(1f)
+            paint.color = Color.rgb(73, 82, 94)
+            canvas.drawRoundRect(RectF(cx - dp(7f), top - dp(2f), cx + dp(7f), bottom + dp(2f)), dp(5f), dp(5f), paint)
+            paint.style = Paint.Style.FILL
+
+            // Ten red LED increments are integrated into the slot, with no side scale.
+            val litCount = kotlin.math.round(currentValue / 10f).toInt()
+            for (index in 0 until 10) {
+                val segmentY = bottom - (index + 0.5f) * trackHeight / 10f
+                paint.color = if (index < litCount) Color.rgb(255, 48, 61) else Color.rgb(66, 24, 31)
+                if (index < litCount) paint.setShadowLayer(dp(3f), 0f, 0f, Color.rgb(190, 20, 35))
+                canvas.drawRoundRect(
+                    RectF(cx - dp(2f), segmentY - dp(2.2f), cx + dp(2f), segmentY + dp(2.2f)),
+                    dp(2f), dp(2f), paint
+                )
+                paint.clearShadowLayer()
+            }
+
+            // Machined silver fader cap with a red illuminated center and value inside it.
+            val thumbY = bottom - (currentValue / 100f) * trackHeight
+            val thumb = RectF(cx - dp(17f), thumbY - dp(11f), cx + dp(17f), thumbY + dp(11f))
+            paint.color = Color.argb(110, 0, 0, 0)
+            canvas.drawRoundRect(RectF(thumb.left, thumb.top + dp(2f), thumb.right, thumb.bottom + dp(2f)), dp(4f), dp(4f), paint)
+            paint.shader = LinearGradient(
+                thumb.left, thumb.top, thumb.left, thumb.bottom,
+                intArrayOf(Color.rgb(238, 242, 246), Color.rgb(105, 117, 130), Color.rgb(207, 215, 224)),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(thumb, dp(4f), dp(4f), paint)
+            paint.shader = null
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(1f)
+            paint.color = Color.rgb(47, 56, 67)
+            canvas.drawRoundRect(thumb, dp(4f), dp(4f), paint)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.rgb(190, 28, 42)
+            canvas.drawRoundRect(
+                RectF(thumb.left + dp(3f), thumb.centerY - dp(1.2f), thumb.right - dp(3f), thumb.centerY + dp(1.2f)),
+                dp(1f), dp(1f), paint
+            )
+            paint.color = Color.rgb(28, 32, 39)
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = dp(8f)
+            paint.typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+            canvas.drawText(currentValue.toString(), cx, thumb.centerY + dp(3f), paint)
+        }
+
+        private fun updateFromTouch(y: Float) {
+            val top = dp(9f)
+            val bottom = height - dp(9f)
+            val fraction = (1f - ((y - top) / (bottom - top))).coerceIn(0f, 1f)
+            val next = kotlin.math.round(fraction * 100f).toInt()
+            if (next != currentValue) {
+                currentValue = next
+                contentDescription = "Fader da PART ${part + 1}, volume ${currentValue}%"
+                onValueChanged(currentValue)
+                invalidate()
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.action) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    updateFromTouch(event.y)
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    updateFromTouch(event.y)
+                    performClick()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> return true
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
+    }
+
     private fun showKeyboard() {
         clearContent("TECLADO • 8 PARTS")
         val info = label("Parte selecionada: PART ${(selectedPart + 1).toString().padStart(2, '0')}  •  Toque e segure uma tecla para tocar", 12f, Color.LTGRAY)
@@ -195,33 +321,41 @@ class MainActivity : Activity() {
     private fun showMixer() {
         clearContent("MIXER • FADER")
         val scroll = ScrollView(this)
-        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (i in 0 until 8) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(4, 3, 4, 3)
-            }
-            row.addView(label("PART ${(i + 1).toString().padStart(2, '0')}", 13f, Color.WHITE, true),
-                LinearLayout.LayoutParams(90, 48))
-            val value = label("${partVolumes[i]}%", 12f, Color.LTGRAY)
-            val seek = SeekBar(this).apply {
-                max = 100
-                progress = partVolumes[i]
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        partVolumes[i] = progress
-                        audioEngine.setPartVolume(i, progress / 100f)
-                        value.text = "${progress}%"
-                    }
-                    override fun onStartTrackingTouch(bar: SeekBar?) {}
-                    override fun onStopTrackingTouch(bar: SeekBar?) {}
-                })
-            }
-            row.addView(seek, LinearLayout.LayoutParams(0, 48, 1f))
-            row.addView(value, LinearLayout.LayoutParams(48, 48))
-            rows.addView(row)
+        val rows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
         }
+
+        // Eight compact vertical hardware-style faders stay together on one mixer screen.
+        val faderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 8)
+        }
+        for (i in 0 until 8) {
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(1, 0, 1, 0)
+            }
+            column.addView(
+                label("PART ${(i + 1).toString().padStart(2, '0')}", 8f, Color.rgb(210, 218, 228), true).apply {
+                    gravity = Gravity.CENTER
+                },
+                LinearLayout.LayoutParams(-1, 24)
+            )
+            column.addView(
+                MontageRedFader(i, partVolumes[i]) { progress ->
+                    partVolumes[i] = progress
+                    audioEngine.setPartVolume(i, progress / 100f)
+                },
+                LinearLayout.LayoutParams(0, 178, 1f)
+            )
+            faderRow.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        rows.addView(faderRow, LinearLayout.LayoutParams(-1, -2))
+
+        // Master control is preserved independently from the eight PART faders.
         val masterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -232,6 +366,8 @@ class MainActivity : Activity() {
         masterRow.addView(SeekBar(this).apply {
             max = 100
             progress = masterVolume
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(255, 48, 61))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                     masterVolume = progress
@@ -244,6 +380,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, 52, 1f))
         masterRow.addView(masterValue, LinearLayout.LayoutParams(48, 52))
         rows.addView(masterRow)
+
         scroll.addView(rows)
         content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
     }
