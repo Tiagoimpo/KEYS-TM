@@ -506,8 +506,8 @@ class MainActivity : Activity() {
                 setBackgroundColor(if (index % 7 == 0) Color.rgb(225, 230, 238) else Color.WHITE)
                 setOnTouchListener { _, event ->
                     when (event.action) {
-                        MotionEvent.ACTION_DOWN -> audioEngine.playNote(partForKeys, index, frequencies[index])
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> audioEngine.stopNote(partForKeys, index)
+                        MotionEvent.ACTION_DOWN -> audioEngine.playNote(partForKeys, 60 + index, frequencies[index])
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> audioEngine.stopNote(partForKeys, 60 + index)
                     }
                     true
                 }
