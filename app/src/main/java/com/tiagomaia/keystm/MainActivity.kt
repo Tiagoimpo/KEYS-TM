@@ -90,7 +90,7 @@ class MainActivity : Activity() {
                     }
                     MidiController.MidiEvent.Type.NOTE_OFF -> audioEngine.stopNote(part, event.data1)
                     MidiController.MidiEvent.Type.POLY_AFTERTOUCH ->
-                        audioEngine.setPartPressure(part, event.data2 / 127f)
+                        audioEngine.setNotePressure(part, event.data1, event.data2 / 127f)
                     MidiController.MidiEvent.Type.CHANNEL_PRESSURE ->
                         audioEngine.setPartPressure(part, event.data1 / 127f)
                     MidiController.MidiEvent.Type.CONTROL_CHANGE -> when (event.data1) {
