@@ -349,7 +349,7 @@ class MainActivity : Activity() {
                     partVolumes[i] = progress
                     audioEngine.setPartVolume(i, progress / 100f)
                 },
-                LinearLayout.LayoutParams(0, 178, 1f)
+                LinearLayout.LayoutParams(-1, 178)
             )
             faderRow.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
         }
