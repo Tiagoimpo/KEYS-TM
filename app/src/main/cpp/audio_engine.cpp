@@ -20,6 +20,7 @@ struct Voice {
     std::atomic<int> noteId{-1};
     std::atomic<float> velocity{1.0f};
     std::atomic<bool> sustained{false};
+    std::atomic<float> pressure{0.0f};
     float phase = 0.0f;
     float envelope = 0.0f;
 };
@@ -115,6 +116,16 @@ public:
         if (validPart(part)) partPressure_[part].store(clamp01(normalized), std::memory_order_relaxed);
     }
 
+    void setNotePressure(int part, int noteId, float normalized) {
+        if (!validPart(part) || noteId < 0 || noteId >= kMidiNotes) return;
+        for (auto& voice : voices_[part]) {
+            if (voice.noteId.load(std::memory_order_relaxed) == noteId) {
+                voice.pressure.store(clamp01(normalized), std::memory_order_relaxed);
+                return;
+            }
+        }
+    }
+
     void noteOn(int part, int noteId, float frequency, float velocity) {
         if (!validPart(part) || noteId < 0 || noteId >= kMidiNotes) return;
 
@@ -136,6 +147,7 @@ public:
         selected->frequency.store(std::clamp(frequency, 20.0f, 4000.0f), std::memory_order_relaxed);
         selected->velocity.store(std::clamp(velocity, 0.0f, 1.0f), std::memory_order_relaxed);
         selected->sustained.store(false, std::memory_order_relaxed);
+        selected->pressure.store(0.0f, std::memory_order_relaxed);
         selected->gate.store(true, std::memory_order_release);
     }
 
@@ -187,13 +199,12 @@ public:
                 const float pan = partPans_[part].load(std::memory_order_relaxed);
                 const int waveform = partWaveforms_[part].load(std::memory_order_relaxed);
                 const float pitchRatio = partPitchRatio_[part].load(std::memory_order_relaxed);
-                const float modulation = std::max(
+                const float partModulation = std::max(
                     partModulation_[part].load(std::memory_order_relaxed),
                     partPressure_[part].load(std::memory_order_relaxed) * 0.75f);
                 const float vibrato = std::sin(modulationPhase_[part]) * modulation * 0.012f;
                 modulationPhase_[part] += (2.0f * kPi * 5.0f) / sampleRate_;
                 if (modulationPhase_[part] >= 2.0f * kPi) modulationPhase_[part] -= 2.0f * kPi;
-                const float expressivePitchRatio = pitchRatio * (1.0f + vibrato);
                 const float leftPan = std::sqrt((1.0f - pan) * 0.5f);
                 const float rightPan = std::sqrt((1.0f + pan) * 0.5f);
                 float partSample = 0.0f;
@@ -222,8 +233,11 @@ public:
                         else if (waveform == 2) wave = phase < 0.5f ? 1.0f : -1.0f;
                         else if (waveform == 3) wave = 1.0f - 4.0f * std::fabs(phase - 0.5f);
                         const float velocity = voice.velocity.load(std::memory_order_relaxed);
+                        const float noteModulation = std::max(partModulation,
+                            voice.pressure.load(std::memory_order_relaxed) * 0.75f);
+                        const float noteVibrato = std::sin(modulationPhase_[part]) * noteModulation * 0.012f;
                         partSample += wave * voice.envelope * velocity;
-                        voice.phase += (2.0f * kPi * hz * expressivePitchRatio) / sampleRate_;
+                        voice.phase += (2.0f * kPi * hz * pitchRatio * (1.0f + noteVibrato)) / sampleRate_;
                         if (voice.phase >= 2.0f * kPi) voice.phase -= 2.0f * kPi;
                     }
                 }
@@ -323,6 +337,10 @@ Java_com_tiagomaia_keystm_AudioEngine_nativeSetPartModulation(JNIEnv*, jobject, 
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiagomaia_keystm_AudioEngine_nativeSetPartPressure(JNIEnv*, jobject, jlong handle, jint part, jfloat value) {
     if (auto* engine = reinterpret_cast<AudioEngine*>(handle)) engine->setPartPressure(part, value);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiagomaia_keystm_AudioEngine_nativeSetNotePressure(JNIEnv*, jobject, jlong handle, jint part, jint noteId, jfloat value) {
+    if (auto* engine = reinterpret_cast<AudioEngine*>(handle)) engine->setNotePressure(part, noteId, value);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiagomaia_keystm_AudioEngine_nativeNoteOn(JNIEnv*, jobject, jlong handle, jint part, jint noteId, jfloat frequency, jfloat velocity) {
