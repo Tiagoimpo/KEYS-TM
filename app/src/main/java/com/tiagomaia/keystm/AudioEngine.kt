@@ -35,6 +35,10 @@ class AudioEngine {
         if (part in 0..7 && handle != 0L) nativeSetPartPan(handle, part, value.coerceIn(-1f, 1f))
     }
 
+    fun setPartWaveform(part: Int, waveform: Int) {
+        if (part in 0..7 && handle != 0L) nativeSetPartWaveform(handle, part, waveform.coerceIn(0, 3))
+    }
+
     fun setMasterVolume(value: Float) {
         if (handle != 0L) nativeSetMasterVolume(handle, value.coerceIn(0f, 1f))
     }
@@ -95,6 +99,7 @@ class AudioEngine {
     private external fun nativeDestroy(handle: Long)
     private external fun nativeSetPartVolume(handle: Long, part: Int, value: Float)
     private external fun nativeSetPartPan(handle: Long, part: Int, value: Float)
+    private external fun nativeSetPartWaveform(handle: Long, part: Int, waveform: Int)
     private external fun nativeSetMasterVolume(handle: Long, value: Float)
     private external fun nativeNoteOn(handle: Long, part: Int, noteId: Int, frequency: Float)
     private external fun nativeNoteOff(handle: Long, part: Int, noteId: Int)
