@@ -1,6 +1,7 @@
 package com.tiagomaia.keystm
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.os.Build
 import android.view.WindowInsets
@@ -41,6 +42,7 @@ private data class KeyboardTheme(
 
 class MainActivity : Activity() {
     private val audioEngine = AudioEngine()
+    private lateinit var midiController: MidiController
     private lateinit var updater: AppUpdater
     private lateinit var status: TextView
     private lateinit var content: LinearLayout
@@ -78,6 +80,30 @@ class MainActivity : Activity() {
         panel = selectedTheme.panel
         accent = selectedTheme.accent
         updater = AppUpdater(this)
+        midiController = MidiController(this, { event ->
+            val part = event.channel
+            if (part in 0..7) {
+                when (event.type) {
+                    MidiController.MidiEvent.Type.NOTE_ON -> {
+                        val frequency = 440.0 * Math.pow(2.0, (event.data1 - 69) / 12.0)
+                        audioEngine.playNote(part, event.data1, frequency, event.data2 / 127f)
+                    }
+                    MidiController.MidiEvent.Type.NOTE_OFF -> audioEngine.stopNote(part, event.data1)
+                    MidiController.MidiEvent.Type.CONTROL_CHANGE -> when (event.data1) {
+                        7 -> audioEngine.setPartVolume(part, event.data2 / 127f)
+                        64 -> audioEngine.setPartSustain(part, event.data2 >= 64)
+                        120, 123 -> audioEngine.stopNote(part)
+                    }
+                    MidiController.MidiEvent.Type.PITCH_BEND -> {
+                        val raw = (event.data2 shl 7) or event.data1
+                        audioEngine.setPartPitchBend(part, (raw - 8192) / 8192f)
+                    }
+                    MidiController.MidiEvent.Type.PROGRAM_CHANGE -> Unit
+                }
+            }
+        }, { message ->
+            runOnUiThread { if (::status.isInitialized) status.text = message }
+        })
         window.statusBarColor = bg
         window.navigationBarColor = bg
         // Android 15+ applies edge-to-edge automatically for targetSdk 35+.
@@ -683,6 +709,14 @@ class MainActivity : Activity() {
         }
         content.addView(updateButton)
         content.addView(Button(this).apply {
+            text = "CONECTAR CONTROLADOR MIDI"
+            setOnClickListener { showMidiDevices() }
+        })
+        content.addView(Button(this).apply {
+            text = "DESCONECTAR MIDI"
+            setOnClickListener { midiController.disconnect() }
+        })
+        content.addView(Button(this).apply {
             text = "TESTAR SOM • 440 HZ"
             setOnClickListener {
                 status.text = "Executando teste de áudio..."
@@ -693,6 +727,20 @@ class MainActivity : Activity() {
             text = "PARAR ÁUDIO"
             setOnClickListener { audioEngine.stopAll(); status.text = "Áudio parado." }
         })
+    }
+
+    private fun showMidiDevices() {
+        val devices = midiController.availableDevices()
+        if (devices.isEmpty()) {
+            status.text = "Nenhum controlador MIDI encontrado. Conecte por USB-OTG ou Bluetooth MIDI."
+            return
+        }
+        val names = devices.map { midiController.deviceName(it) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Controladores MIDI disponíveis")
+            .setItems(names) { _, which -> midiController.connect(devices[which]) }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     override fun onStart() {
@@ -730,6 +778,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (::midiController.isInitialized) midiController.close()
         audioEngine.release()
         super.onDestroy()
     }
