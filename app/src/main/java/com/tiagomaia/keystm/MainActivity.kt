@@ -17,7 +17,27 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.TextView
+
+private data class KeyboardTheme(
+    val id: String, val name: String, val accent: Int, val panel: Int,
+    val background: Int, val display: Int, val button: Int, val faderCap: Int
+) {
+    companion object {
+        val all = listOf(
+            KeyboardTheme("hybrid", "TM Híbrido • Nord + órgão", Color.rgb(224,55,65), Color.rgb(23,27,31), Color.rgb(10,13,17), Color.rgb(7,12,13), Color.rgb(43,47,51), Color.rgb(213,218,221)),
+            KeyboardTheme("nord-stage", "Nord Stage 4", Color.rgb(211,45,53), Color.rgb(28,27,29), Color.rgb(12,12,14), Color.rgb(7,13,13), Color.rgb(38,39,41), Color.rgb(218,220,222)),
+            KeyboardTheme("montage-m", "Yamaha Montage M", Color.rgb(230,48,55), Color.rgb(24,29,36), Color.rgb(9,13,19), Color.rgb(7,12,18), Color.rgb(42,48,56), Color.rgb(190,199,208)),
+            KeyboardTheme("modx", "Yamaha MODX+", Color.rgb(34,164,218), Color.rgb(22,31,41), Color.rgb(8,14,22), Color.rgb(8,16,24), Color.rgb(37,49,61), Color.rgb(190,205,218)),
+            KeyboardTheme("fantom", "Roland Fantom", Color.rgb(229,67,54), Color.rgb(29,29,32), Color.rgb(12,12,15), Color.rgb(9,11,15), Color.rgb(45,45,49), Color.rgb(207,210,214)),
+            KeyboardTheme("electro", "Nord Electro", Color.rgb(220,47,54), Color.rgb(31,29,28), Color.rgb(14,13,12), Color.rgb(9,13,12), Color.rgb(48,44,42), Color.rgb(218,216,209)),
+            KeyboardTheme("nautilus", "Korg Nautilus", Color.rgb(45,174,157), Color.rgb(24,33,35), Color.rgb(9,15,17), Color.rgb(7,16,17), Color.rgb(38,52,53), Color.rgb(196,211,208))
+        )
+        fun byId(id: String) = all.firstOrNull { it.id == id } ?: all.first()
+    }
+}
 
 class MainActivity : Activity() {
     private val audioEngine = AudioEngine()
@@ -29,13 +49,22 @@ class MainActivity : Activity() {
     private var selectedPart = 0
     private val partVolumes = IntArray(8) { 80 }
     private var masterVolume = 85
-
-    private val bg = Color.rgb(10, 14, 22)
-    private val panel = Color.rgb(23, 31, 45)
-    private val accent = Color.rgb(35, 150, 230)
+    private var selectedProgram = 0
+    private var selectedTheme = KeyboardTheme.all.first()
+    private lateinit var rootContainer: LinearLayout
+    private val navigationButtons = mutableListOf<Button>()
+    private var bg = selectedTheme.background
+    private var panel = selectedTheme.panel
+    private var accent = selectedTheme.accent
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        selectedTheme = KeyboardTheme.byId(
+            getSharedPreferences("tm_teclas_preferences", MODE_PRIVATE).getString("keyboard_theme", "hybrid") ?: "hybrid"
+        )
+        bg = selectedTheme.background
+        panel = selectedTheme.panel
+        accent = selectedTheme.accent
         updater = AppUpdater(this)
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -51,7 +80,7 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         }
 
-        val root = LinearLayout(this).apply {
+        rootContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 12, 18, 10)
             setBackgroundColor(bg)
@@ -103,7 +132,7 @@ class MainActivity : Activity() {
                 status.text = "PANIC • todas as notas interrompidas"
             }
         }, LinearLayout.LayoutParams(-2, 42).apply { setMargins(10, 0, 0, 0) })
-        root.addView(header)
+        rootContainer.addView(header)
 
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -112,16 +141,16 @@ class MainActivity : Activity() {
         nav.addView(navButton("TECLADO") { showKeyboard() }, weighted())
         nav.addView(navButton("MIXER / FADER") { showMixer() }, weighted())
         nav.addView(navButton("CONFIGURAÇÕES") { showSettings() }, weighted())
-        root.addView(nav)
+        rootContainer.addView(nav)
 
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(panel)
             setPadding(12, 12, 12, 12)
         }
-        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
-        root.requestApplyInsets()
+        rootContainer.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(rootContainer)
+        rootContainer.requestApplyInsets()
         status.text = if (audioEngine.isReady) "Motor Oboe ativo • PCM estéreo" else "Falha no motor: ${audioEngine.errorMessage}"
         showKeyboard()
     }
@@ -141,8 +170,25 @@ class MainActivity : Activity() {
 
     private fun navButton(text: String, action: () -> Unit) = Button(this).apply {
         this.text = text
-        textSize = 11f
+        textSize = 10f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(selectedTheme.button)
         setOnClickListener { action() }
+        navigationButtons.add(this)
+    }
+
+    private fun applySelectedTheme() {
+        bg = selectedTheme.background
+        panel = selectedTheme.panel
+        accent = selectedTheme.accent
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        rootContainer.setBackgroundColor(bg)
+        content.setBackgroundColor(panel)
+        navigationButtons.forEach {
+            it.setBackgroundColor(selectedTheme.button)
+            it.setTextColor(Color.WHITE)
+        }
     }
 
     private fun clearContent(title: String) {
@@ -199,8 +245,8 @@ class MainActivity : Activity() {
             val litCount = kotlin.math.round(currentValue / 10f).toInt()
             for (index in 0 until 10) {
                 val segmentY = bottom - (index + 0.5f) * trackHeight / 10f
-                paint.color = if (index < litCount) Color.rgb(255, 48, 61) else Color.rgb(66, 24, 31)
-                if (index < litCount) paint.setShadowLayer(dp(3f), 0f, 0f, Color.rgb(190, 20, 35))
+                paint.color = if (index < litCount) selectedTheme.accent else Color.rgb(66, 24, 31)
+                if (index < litCount) paint.setShadowLayer(dp(3f), 0f, 0f, selectedTheme.accent)
                 canvas.drawRoundRect(
                     RectF(cx - dp(2f), segmentY - dp(2.2f), cx + dp(2f), segmentY + dp(2.2f)),
                     dp(2f), dp(2f), paint
@@ -215,7 +261,11 @@ class MainActivity : Activity() {
             canvas.drawRoundRect(RectF(thumb.left, thumb.top + dp(2f), thumb.right, thumb.bottom + dp(2f)), dp(4f), dp(4f), paint)
             paint.shader = LinearGradient(
                 thumb.left, thumb.top, thumb.left, thumb.bottom,
-                intArrayOf(Color.rgb(238, 242, 246), Color.rgb(105, 117, 130), Color.rgb(207, 215, 224)),
+                intArrayOf(
+                    Color.rgb((Color.red(selectedTheme.faderCap) + 25).coerceAtMost(255), (Color.green(selectedTheme.faderCap) + 25).coerceAtMost(255), (Color.blue(selectedTheme.faderCap) + 25).coerceAtMost(255)),
+                    selectedTheme.faderCap,
+                    Color.rgb((Color.red(selectedTheme.faderCap) - 25).coerceAtLeast(0), (Color.green(selectedTheme.faderCap) - 25).coerceAtLeast(0), (Color.blue(selectedTheme.faderCap) - 25).coerceAtLeast(0))
+                ),
                 null, Shader.TileMode.CLAMP
             )
             canvas.drawRoundRect(thumb, dp(4f), dp(4f), paint)
@@ -225,7 +275,7 @@ class MainActivity : Activity() {
             paint.color = Color.rgb(47, 56, 67)
             canvas.drawRoundRect(thumb, dp(4f), dp(4f), paint)
             paint.style = Paint.Style.FILL
-            paint.color = Color.rgb(190, 28, 42)
+            paint.color = selectedTheme.accent
             canvas.drawRoundRect(
                 RectF(thumb.left + dp(3f), thumb.centerY - dp(1.2f), thumb.right - dp(3f), thumb.centerY + dp(1.2f)),
                 dp(1f), dp(1f), paint
@@ -275,6 +325,33 @@ class MainActivity : Activity() {
 
     private fun showKeyboard() {
         clearContent("TECLADO • 8 PARTS")
+        val display = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 10, 12, 10)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(selectedTheme.display)
+                setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), selectedTheme.accent)
+                cornerRadius = 5f * resources.displayMetrics.density
+            }
+        }
+        display.addView(label("PROGRAM  ${(selectedProgram + 1).toString().padStart(3, '0')}     BANK A", 10f, selectedTheme.accent, true))
+        display.addView(label(
+            listOf("CONCERT GRAND", "BRIGHT GRAND", "STUDIO GRAND", "VINTAGE EP")[selectedProgram % 4],
+            20f, Color.WHITE, true
+        ).apply { setPadding(0, 5, 0, 2) })
+        display.addView(label("PIANO  •  STEREO  •  TM SOUND ENGINE", 9f, Color.LTGRAY))
+        content.addView(display, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 10) })
+        val programButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        for (i in 0 until 4) {
+            programButtons.addView(Button(this).apply {
+                text = "P${i + 1}"
+                textSize = 10f
+                setTextColor(Color.WHITE)
+                setBackgroundColor(if (selectedProgram == i) selectedTheme.accent else selectedTheme.button)
+                setOnClickListener { selectedProgram = i; showKeyboard() }
+            }, LinearLayout.LayoutParams(0, 38, 1f).apply { setMargins(2, 0, 2, 8) })
+        }
+        content.addView(programButtons)
         val info = label("Parte selecionada: PART ${(selectedPart + 1).toString().padStart(2, '0')}  •  Toque e segure uma tecla para tocar", 12f, Color.LTGRAY)
         content.addView(info)
         val partRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -387,6 +464,28 @@ class MainActivity : Activity() {
 
     private fun showSettings() {
         clearContent("CONFIGURAÇÕES")
+        content.addView(label("MODELO VISUAL DO TECLADO", 15f, Color.WHITE, true))
+        content.addView(label("Troque a aparência dos faders, botões, knobs e display. Sons e controles musicais permanecem iguais.", 12f, Color.LTGRAY).apply {
+            setPadding(0, 6, 0, 10)
+        })
+        val themeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, KeyboardTheme.all.map { it.name })
+            setSelection(KeyboardTheme.all.indexOfFirst { it.id == selectedTheme.id }.coerceAtLeast(0))
+        }
+        themeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val nextTheme = KeyboardTheme.all[position]
+                if (nextTheme.id != selectedTheme.id) {
+                    selectedTheme = nextTheme
+                    getSharedPreferences("tm_teclas_preferences", MODE_PRIVATE).edit()
+                        .putString("keyboard_theme", selectedTheme.id).apply()
+                    applySelectedTheme()
+                    showSettings()
+                }
+            }
+        }
+        content.addView(themeSpinner, LinearLayout.LayoutParams(-1, 48).apply { setMargins(0, 0, 0, 18) })
         content.addView(label("Atualização do aplicativo", 15f, Color.WHITE, true))
         content.addView(label("Verifique se existe uma nova versão do KEYS TM.", 13f, Color.LTGRAY).apply {
             setPadding(0, 8, 0, 12)
