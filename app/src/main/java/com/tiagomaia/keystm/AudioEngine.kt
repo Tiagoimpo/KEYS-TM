@@ -43,11 +43,19 @@ class AudioEngine {
         if (handle != 0L) nativeSetMasterVolume(handle, value.coerceIn(0f, 1f))
     }
 
+    fun setPartSustain(part: Int, enabled: Boolean) {
+        if (part in 0..7 && handle != 0L) nativeSetPartSustain(handle, part, enabled)
+    }
+
+    fun setPartPitchBend(part: Int, normalized: Float) {
+        if (part in 0..7 && handle != 0L) nativeSetPartPitchBend(handle, part, normalized.coerceIn(-1f, 1f))
+    }
+
     fun playNote(part: Int, frequency: Double) = playNote(part, 0, frequency)
 
-    fun playNote(part: Int, noteId: Int, frequency: Double) {
+    fun playNote(part: Int, noteId: Int, frequency: Double, velocity: Float = 1f) {
         if (part in 0..7 && noteId in 0..127 && handle != 0L) {
-            nativeNoteOn(handle, part, noteId, frequency.coerceIn(20.0, 4_000.0).toFloat())
+            nativeNoteOn(handle, part, noteId, frequency.coerceIn(20.0, 4_000.0).toFloat(), velocity.coerceIn(0f, 1f))
         }
     }
 
@@ -101,7 +109,9 @@ class AudioEngine {
     private external fun nativeSetPartPan(handle: Long, part: Int, value: Float)
     private external fun nativeSetPartWaveform(handle: Long, part: Int, waveform: Int)
     private external fun nativeSetMasterVolume(handle: Long, value: Float)
-    private external fun nativeNoteOn(handle: Long, part: Int, noteId: Int, frequency: Float)
+    private external fun nativeSetPartSustain(handle: Long, part: Int, enabled: Boolean)
+    private external fun nativeSetPartPitchBend(handle: Long, part: Int, value: Float)
+    private external fun nativeNoteOn(handle: Long, part: Int, noteId: Int, frequency: Float, velocity: Float)
     private external fun nativeNoteOff(handle: Long, part: Int, noteId: Int)
     private external fun nativeStopPart(handle: Long, part: Int)
     private external fun nativeStopAll(handle: Long)
