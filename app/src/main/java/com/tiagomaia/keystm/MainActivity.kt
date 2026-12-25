@@ -70,7 +70,10 @@ class MainActivity : Activity() {
         selectedFaderStyle = preferences.getString("fader_style", "montage") ?: "montage"
         selectedBarStyle = preferences.getString("fader_bar_style", "led") ?: "led"
         selectedFaderBorder = preferences.getBoolean("fader_border", true)
-        for (part in 0 until 8) partWaveforms[part] = preferences.getInt("part_waveform_$part", 0).coerceIn(0, 3)
+        for (part in 0 until 8) {
+            partWaveforms[part] = preferences.getInt("part_waveform_$part", 0).coerceIn(0, 3)
+            audioEngine.setPartWaveform(part, partWaveforms[part])
+        }
         bg = selectedTheme.background
         panel = selectedTheme.panel
         accent = selectedTheme.accent
