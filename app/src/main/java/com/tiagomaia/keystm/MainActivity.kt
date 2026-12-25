@@ -1,6 +1,7 @@
 package com.tiagomaia.keystm
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.os.Build
 import android.view.WindowInsets
@@ -41,6 +42,7 @@ private data class KeyboardTheme(
 
 class MainActivity : Activity() {
     private val audioEngine = AudioEngine()
+    private lateinit var midiController: MidiController
     private lateinit var updater: AppUpdater
     private lateinit var status: TextView
     private lateinit var content: LinearLayout
@@ -78,6 +80,41 @@ class MainActivity : Activity() {
         panel = selectedTheme.panel
         accent = selectedTheme.accent
         updater = AppUpdater(this)
+        midiController = MidiController(this, { event ->
+            val part = event.channel
+            if (part in 0..7) {
+                when (event.type) {
+                    MidiController.MidiEvent.Type.NOTE_ON -> {
+                        val frequency = 440.0 * Math.pow(2.0, (event.data1 - 69) / 12.0)
+                        audioEngine.playNote(part, event.data1, frequency, event.data2 / 127f)
+                    }
+                    MidiController.MidiEvent.Type.NOTE_OFF -> audioEngine.stopNote(part, event.data1)
+                    MidiController.MidiEvent.Type.POLY_AFTERTOUCH ->
+                        audioEngine.setNotePressure(part, event.data1, event.data2 / 127f)
+                    MidiController.MidiEvent.Type.CHANNEL_PRESSURE ->
+                        audioEngine.setPartPressure(part, event.data1 / 127f)
+                    MidiController.MidiEvent.Type.CONTROL_CHANGE -> when (event.data1) {
+                        1 -> audioEngine.setPartModulation(part, event.data2 / 127f)
+                        7 -> audioEngine.setPartVolume(part, event.data2 / 127f)
+                        64 -> audioEngine.setPartSustain(part, event.data2 >= 64)
+                        120, 123 -> audioEngine.stopNote(part)
+                        121 -> {
+                            audioEngine.setPartModulation(part, 0f)
+                            audioEngine.setPartPressure(part, 0f)
+                            audioEngine.setPartPitchBend(part, 0f)
+                            audioEngine.setPartSustain(part, false)
+                        }
+                    }
+                    MidiController.MidiEvent.Type.PITCH_BEND -> {
+                        val raw = (event.data2 shl 7) or event.data1
+                        audioEngine.setPartPitchBend(part, (raw - 8192) / 8192f)
+                    }
+                    MidiController.MidiEvent.Type.PROGRAM_CHANGE -> Unit
+                }
+            }
+        }, { message ->
+            runOnUiThread { if (::status.isInitialized) status.text = message }
+        })
         window.statusBarColor = bg
         window.navigationBarColor = bg
         // Android 15+ applies edge-to-edge automatically for targetSdk 35+.
@@ -447,7 +484,7 @@ class MainActivity : Activity() {
                 textSize = 10f
                 setTextColor(Color.WHITE)
                 setBackgroundColor(if (selectedProgram == i) selectedTheme.accent else selectedTheme.button)
-                setOnClickListener { selectedProgram = i; showKeyboard() }
+                setOnClickListener { selectedProgram = i; midiController.sendProgramChange(selectedPart, selectedProgram); showKeyboard() }
             }, LinearLayout.LayoutParams(0, 38, 1f).apply { setMargins(2, 0, 2, 8) })
         }
         content.addView(programButtons)
@@ -471,6 +508,7 @@ class MainActivity : Activity() {
         }
         val notes = listOf("DÓ", "RÉ", "MI", "FÁ", "SOL", "LÁ", "SI", "DÓ", "RÉ", "MI", "FÁ", "SOL")
         val frequencies = doubleArrayOf(261.63,293.66,329.63,349.23,392.00,440.00,493.88,523.25,587.33,659.25,698.46,783.99)
+        val midiNotes = intArrayOf(60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79)
         val partForKeys = selectedPart
         notes.forEachIndexed { index, note ->
             val key = Button(this).apply {
@@ -480,8 +518,14 @@ class MainActivity : Activity() {
                 setBackgroundColor(if (index % 7 == 0) Color.rgb(225, 230, 238) else Color.WHITE)
                 setOnTouchListener { _, event ->
                     when (event.action) {
-                        MotionEvent.ACTION_DOWN -> audioEngine.playNote(partForKeys, index, frequencies[index])
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> audioEngine.stopNote(partForKeys, index)
+                        MotionEvent.ACTION_DOWN -> {
+                            audioEngine.playNote(partForKeys, midiNotes[index], frequencies[index])
+                            midiController.sendNoteOn(partForKeys, midiNotes[index], 100)
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            audioEngine.stopNote(partForKeys, midiNotes[index])
+                            midiController.sendNoteOff(partForKeys, midiNotes[index])
+                        }
                     }
                     true
                 }
@@ -524,6 +568,7 @@ class MainActivity : Activity() {
                 MontageRedFader(i, partVolumes[i]) { progress ->
                     partVolumes[i] = progress
                     audioEngine.setPartVolume(i, progress / 100f)
+                    midiController.sendControlChange(i, 7, (progress * 127 / 100))
                 },
                 LinearLayout.LayoutParams(-1, 178)
             )
@@ -683,6 +728,14 @@ class MainActivity : Activity() {
         }
         content.addView(updateButton)
         content.addView(Button(this).apply {
+            text = "CONECTAR CONTROLADOR MIDI"
+            setOnClickListener { showMidiDevices() }
+        })
+        content.addView(Button(this).apply {
+            text = "DESCONECTAR MIDI"
+            setOnClickListener { midiController.disconnect() }
+        })
+        content.addView(Button(this).apply {
             text = "TESTAR SOM • 440 HZ"
             setOnClickListener {
                 status.text = "Executando teste de áudio..."
@@ -693,6 +746,20 @@ class MainActivity : Activity() {
             text = "PARAR ÁUDIO"
             setOnClickListener { audioEngine.stopAll(); status.text = "Áudio parado." }
         })
+    }
+
+    private fun showMidiDevices() {
+        val devices = midiController.availableDevices()
+        if (devices.isEmpty()) {
+            status.text = "Nenhum controlador MIDI encontrado. Conecte por USB-OTG ou Bluetooth MIDI."
+            return
+        }
+        val names = devices.map { midiController.deviceName(it) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Controladores MIDI disponíveis")
+            .setItems(names) { _, which -> midiController.connect(devices[which]) }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     override fun onStart() {
@@ -730,6 +797,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (::midiController.isInitialized) midiController.close()
         audioEngine.release()
         super.onDestroy()
     }
