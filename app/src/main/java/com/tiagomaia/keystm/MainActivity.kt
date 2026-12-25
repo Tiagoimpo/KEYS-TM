@@ -278,14 +278,14 @@ class MainActivity : Activity() {
             paint.style = Paint.Style.FILL
             paint.color = selectedTheme.accent
             canvas.drawRoundRect(
-                RectF(thumb.left + dp(3f), thumb.centerY - dp(1.2f), thumb.right - dp(3f), thumb.centerY + dp(1.2f)),
+                RectF(thumb.left + dp(3f), thumb.centerY() - dp(1.2f), thumb.right - dp(3f), thumb.centerY() + dp(1.2f)),
                 dp(1f), dp(1f), paint
             )
             paint.color = Color.rgb(28, 32, 39)
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = dp(8f)
             paint.typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
-            canvas.drawText(currentValue.toString(), cx, thumb.centerY + dp(3f), paint)
+            canvas.drawText(currentValue.toString(), cx, thumb.centerY() + dp(3f), paint)
         }
 
         private fun updateFromTouch(y: Float) {
